@@ -1,97 +1,72 @@
-# IcePhone/WeRun Studio 组织成员管理系统
+# IcePhone / WeRun Studio 组织成员管理系统
 
 ## 1. 项目简介
-本项目是专为学校内部组织定制的成员协同管理客户端与中后台系统，分为**学生端**与**教师端/管理员端**。覆盖全平台（Web 端、Flutter 跨平台移动端、统一高可用后端）。
 
-- **代码仓库**: [https://github.com/Streakyzzz/IcePhone-WeRun-Studio](https://github.com/Streakyzzz/IcePhone-WeRun-Studio)
+本项目是专为学校内部组织定制的成员协同管理客户端与中后台系统，分为**学生端**与**教师端/管理员端**，覆盖 Flutter 跨平台移动端与高可用 Spring Boot 后端服务（后续将持续演进 Web 宽屏管理工作台）。
 
-## 2. 核心功能特性与组织业务规则
-- **组织架构与成员分类标准**：
-  - **学生成员**：严禁按院系/专业划分，总体分为 **`WeRun`** 与 **`IcePhone`** 两个组织部门：
-    - `WeRun` 细分为：**前端** / **后端** 部门；
-    - `IcePhone` 细分为：**移动端** / **小程序端** 部门。
-  - **教师/指导老师**：统一直接归类为 **`教师`** 部门。
-- **头像展示规范**：
-  - 严禁用户自定义上传头像，统一提取用户**真实姓名的最后一个汉字**作为头像内容；
-  - **男同学/男教师**：头像底色渲染为柔和浅天蓝 (`#E0F2FE`)，文字沉稳深天蓝；
-  - **女同学/女教师**：头像底色渲染为柔和浅粉红 (`#FFE4E6`)，文字沉稳深玫瑰红；
-  - 配色严格定义于 `AppTheme` 主题系统，杜绝硬编码与刺眼撞色。
-- **身份认证与登入体系**：
-  - 手机号（11位合规手机格式）作为核心账号识别，配合标准安全密码；
-  - 注册必填姓名、性别、身份；选填邮箱与工号/学号；
-  - 若为学生角色，表单必选两级组织分类（WeRun/IcePhone -> 二级技术部门）。
-- **成员即时通讯 (IM) 置顶双栏系统**：
-  - **置顶两栏架构**：`最近`、`联系人`。
-  - **最近栏 (Recent Messages)**：仅展示发生过真实消息交互的成员会话，采用响应式状态联动与事件流**即时刷新**，不依赖右上角手动刷新按钮。
-  - **联系人栏 (Contacts)**：严格按组织分类规则树状呈现（WeRun前端/WeRun后端/IcePhone移动端/IcePhone小程序端/教师），支持右上角专属刷新按钮向后端数据库发起实时拉取。
-- **组织社区动态 (Feed)**：仿微博动态流，支持富文本/图片发帖、点赞、多级评论。
-- **教师专属管理与删帖权限 (Teacher Post Moderation)**：
-  - **权限边界与安全控制**：仅教师身份拥有动态管理与删除特权，学生端视角严格隐藏删除入口，杜绝越权操作；
-  - **防误触二次确认**：点击删除触发标准化警示弹窗（明确展示动态作者姓名、提示数据及评论不可逆消除风险），确认删除按钮采用错误警示色 (`colorScheme.error`)；
-  - **三大入口全链路支持**：
-    1. **动态广场卡片 (`FeedListView`)**：卡片右上角直观展示删除图标，确认后即时移除卡片并给出 SnackBar 反馈；
-    2. **动态详情页 (`PostDetailView`)**：AppBar 顶栏右侧配置管理删除按钮，删除成功后弹出反馈并自动安全回退 (`Navigator.pop`)；
-    3. **教师数据看板穿透明细页 (`StudentPostsDrilldownView`)**：明细卡片支持一键删除违规动态，删除后自动联动扣减该学生的月度发帖统计计数 (`postCount - 1`) 并刷新看板大盘；
-- **教师端数据看板 (Stats Board)**：学生发帖统计（月度/部门筛选、发帖量排名、互动统计、详情穿透查看、Excel报表一键导出）。
+- **代码仓库**：[https://github.com/IcePhone-mobile/IcePhone-WeRun-Studio](https://github.com/IcePhone-mobile/IcePhone-WeRun-Studio)
+- **项目协作与开发规范**：请查阅 [AGENTS.md](AGENTS.md)
 
-## 3. Public 公开仓库安全开发规范
+---
 
-本项目以 Public 形式托管于 GitHub，所有协作者与智能体在提交代码和文档前，必须严格遵守以下安全红线，防止敏感信息泄露：
+## 2. 核心功能与业务设计
 
-1. **严禁硬编码服务器地址与运维拓扑**：
-   - 禁止在源代码、配置文件、测试代码或文档中写入真实的服务器公网 IP、内网地址、SSH 账号或真实部署路径；
-   - 移动端默认地址应保持本地开发自适应（Web/桌面走 `localhost`，Android 模拟器走 `10.0.2.2`），连接远程环境统一通过 `--dart-define=API_URL=<地址>` 在构建或运行时动态注入。
-2. **严禁提交密钥文件与生产级凭据**：
-   - 禁止提交 `.env`、`*.key`、`*.keystore`、`*.jks`、`*.p12`、`*.pem`、`key.properties` 等敏感文件；
-   - `JWT_SECRET`、数据库账号密码及第三方凭证必须通过环境变量或启动参数传入，源码与配置文件中仅允许保留不可用于生产的本地开发占位符（如 `dev-only-...`、`change_me`）。
-3. **严禁泄露真实人员信息与运行时数据**：
-   - 演示数据（`data.sql`、`mock_data.dart`）、自动化测试及接口文档中的姓名、手机号、邮箱、学号/工号必须全部使用虚构脱敏数据；
-   - 运行时产生的附件（`**/uploads/*`）、日志（`*.log`）与本地缓存数据库严禁纳入版本控制，只保留 `.gitkeep` 占位。
-4. **生产部署最小暴露原则**：
-   - 线上部署务必关闭 H2 Console、Swagger UI 等调试接口，数据库端口（如 `3306`）仅允许本机或内网访问，禁止直接暴露于公网；正式对外服务优先启用 HTTPS / WSS 加密传输。
-5. **提交前自检与应急处置**：
-   - 执行 `git push` 前应通过 `git diff --cached` 核对变更，确认无真实 IP、密钥、个人隐私后再推送；
-   - 一旦发生敏感信息误提交至公开分支，必须第一时间在服务端轮换（更换）对应密钥与密码，并通过重建历史彻底抹除 Git 记录中的泄露内容。
+### 组织架构与成员体系
+- **组织分类**：
+  - **学生成员**划分为 **`WeRun`**（细分：**前端** / **后端**）与 **`IcePhone`**（细分：**移动端** / **小程序端**）；
+  - **教师 / 指导老师**统一归类为 **`教师`** 部门。
+- **姓名末字头像系统**：统一提取用户真实姓名的最后一个汉字作为头像标识，按性别区分柔和浅蓝与浅粉底色，视觉风格沉稳统一。
+- **双 Token 身份认证**：支持 11 位手机号注册/登录、Access Token + Refresh Token 静默无感续签，以及个人信息在线修改。
 
-## 4. 历史工作记录与阶段进度
+### 成员即时通讯 (IM)
+- **置顶双栏架构**：分为 **最近** 与 **联系人** 双栏。
+  - **最近**：仅展示发生过真实消息交互的会话，支持未读小红点提示、已读状态同步与增量实时更新；
+  - **联系人**：严格按组织树状分类展示（教师置顶，学生按组织与技术部门分组），支持下拉手势刷新通讯录。
+- **仿微信点对点单聊**：支持文本、相册选图、相机拍照及文件/文档发送，具备本地 SQLite 离线缓存、消息发送状态机（发送中/成功/失败一键重发）与 WebSocket 实时通信能力。
 
-| 日期 | 状态 | 工作内容 / 目的 | 产出物 | 经手人 |
-| :--- | :--- | :--- | :--- | :--- |
-| 2026-10-12 | ✅ 已完成 | 需求梳理、技术选型方案制定、全栈代码架构设计与风险评估 | 架构设计方案、项目基础 README | Streaky |
-| 2026-10-12 | ✅ 已完成 | 确立移动端 MVVM 架构设计、创建 GEMINI.md 本地工程规范、制定 GitHub 多人协作方案与 .gitignore | `GEMINI.md`, `.gitignore`, 架构设计 | Streaky & Antigravity |
-| 2026-10-12 | ✅ 已完成 | 构建并打磨 Flutter 移动端 MVVM 高保真可运行 Demo（Model/Repo/ViewModel/View 分层、仿微信单聊、仿微博动态广场、教师专属发帖汇总大盘与明细穿透、角色即时互切、0警告0错误通过静态分析与单元测试） | `mobile/` 完整工程代码与测试 | Streaky & Antigravity |
-| 2026-10-12 | ✅ 已完成 | 实现登录注册页面（手机号/密码/姓名/性别/选填邮箱/角色与学生分类规则联动）、姓名末字+男女浅蓝浅红头像系统、消息页面置顶双栏（最近即时刷新与联系人数据库查询）、全页面学生部门信息迁移更新、引入 `messageStream` 事件广播驱动真即时通信、修复启动直跳主页与卡片触摸热区、0错误0警告通过静态分析与全量测试集（11项测试通过） | `mobile/lib/views/auth/login_view.dart`, `AppAvatar`, `ConversationListView` 双栏, `IChatRepository.messageStream`, `user_model_test.dart`, `app_avatar_test.dart`, `chat_two_tabs_test.dart`, `login_register_test.dart`, `widget_test.dart` | Streaky & Antigravity |
-| 2026-10-12 | ✅ 已完成 | UI 审美升级与细节打磨：①全面参考 Twitter/X 与 Instagram 现代社交界面设计语言，优化字阶层次、圆角（16dp）与留白呼吸感，配置平滑路由过渡；②死板文案精简，剔除注册页性别选项中的“（浅蓝）”、“（浅红）”、快捷登录 Chip 括号、个人中心切换反馈及表单冗余括注；③优化点赞心跳微缩放弹跳动效 (`AnimatedLikeButton`) 动画状态机；④实现独立「动态详情页 (`PostDetailView`)」，支持 Feed 帖子卡片与教师看板穿透跳转、大图查看、即时点赞联动、评论隔离与底部吸附式评论输入；⑤修复 `FeedViewModel` 不可变列表修改异常及底部键盘双重 Inset 避让；⑥补充全量自动化测试（15项测试通过）并通过 `flutter analyze` (0警告0错误) | `post_detail_view.dart`, `animated_like_button.dart`, `app_theme.dart`, `feed_viewmodel.dart`, `feed_list_view.dart`, `login_view.dart`, `student_posts_drilldown_view.dart`, `profile_view.dart`, `stats_dashboard_view.dart`, `post_detail_view_test.dart` | Streaky & Antigravity |
-| 2026-10-12 | ✅ 已完成 | 界面极简化与体验升级：①全平台删除主视图死板顶部 AppBar（即时通讯、组织动态、数据看板、个人中心），消息页采用 SafeArea 内嵌式精致分栏呈现置顶双栏（“最近”/“联系人”），数据看板彻底剔除残余顶部标题并将报表导出无缝集成至筛选栏；②个人中心参考微信“我”经典卡片布局重构，留白充裕、告别拥塞，新增「更改个人信息 (`EditProfileView`)」功能（支持修改姓名、个人简介、邮箱、所属部门、手机号等并联动 AuthViewModel 响应式持久化保存），修复清空简介和邮箱被回退保留的 Bug，收纳「切换演示账号」为独立 BottomSheet 抽屉入口不再霸占主屏版面，底部提供清晰规范的退出登录按钮；③登录与注册页面彻底解耦，移除 LoginView 顶部 TabBar，登录按钮下方设置优雅文本链接跳转独立的 `RegisterView` 页面；④引入哈工大 (HIT) 校徽校名高质感背景素材 (`mobile/assets/images/hit_bg.png`) 并配置 `pubspec.yaml`，采用自适应宽度居顶展开水印与学术柔和半透明磨砂卡片，彻底避免粗暴裁剪破坏校徽校名完整度，确保文字高对比可读性；⑤新增并补全测试用例（`profile_and_edit_profile_test.dart`、`stats_dashboard_view_test.dart`），全量 22 项自动化测试全部通过，`flutter analyze` 保持 0 错误 0 警告 | `hit_bg.png`, `pubspec.yaml`, `login_view.dart`, `register_view.dart`, `profile_view.dart`, `edit_profile_view.dart`, `conversation_list_view.dart`, `feed_list_view.dart`, `stats_dashboard_view.dart`, `auth_repository.dart`, `mock_auth_repository.dart`, `auth_viewmodel.dart`, `profile_and_edit_profile_test.dart`, `stats_dashboard_view_test.dart` | Streaky & Antigravity |
-| 2026-10-13 | ✅ 已完成 | 视觉纯净透明化与全局背景体系落地（阶段一与阶段二全量交付）：①封装全局通用 `AppBackground` (`app_background.dart`) 组件，统一集成哈工大 (HIT) 校徽与校名背景素材；②彻底移除 `LoginView` 与 `RegisterView` 边框与白底卡片遮挡（Card 背景全透明、边框 none、阴影归零），消除遮挡校徽主楼建筑的阻隔，优化垂直留白使 HIT 校徽校名与表单层次和谐分明；③全面将 `AppBackground` 推广覆盖至应用全部页面：主框架 `MainShellView`（消息置顶双栏、动态广场、教师数据看板、微信风格个人中心）以及所有二级详情页面（仿微信单聊详情页 `ChatDetailView`、动态详情页 `PostDetailView`、学生发帖穿透明细页 `StudentPostsDrilldownView`、个人资料修改页 `EditProfileView`）；所有二级页 Scaffold 背景设为透明，卡片采用优雅微透光材质 (`surfaceContainer.withValues(alpha: 0.90)`)，使工大校徽水印轻柔呼吸透出同时保持 100% 的文字阅读对比度；④通过 DTD 实时热重载至模拟器真机环境，全页面截图视觉验证；⑤静态分析 `flutter analyze` 保持 0 错误 0 警告，全量 21 项单元与组件测试 100% 通过 | `app_background.dart`, `login_view.dart`, `register_view.dart`, `main_shell_view.dart`, `conversation_list_view.dart`, `feed_list_view.dart`, `stats_dashboard_view.dart`, `profile_view.dart`, `chat_detail_view.dart`, `post_detail_view.dart`, `student_posts_drilldown_view.dart`, `edit_profile_view.dart` | Streaky & Antigravity |
-| 2026-10-13 | ✅ 已完成 | 教师专属删帖管理权限与安全联动体系落地：①仓储层抽象扩展：`IFeedRepository` 与 `IStatsRepository` 规范定义 `deletePost` / `deleteStudentPost` 接口及 Mock 实现（同步清理动态及对应挂载的所有评论）；②ViewModel 层双向状态驱动：`FeedViewModel` 新增 `deletePost` 异步流，`StatsViewModel` 实现 `deleteDrillDownPost`（穿透明细中删除违规帖子后，自动将该学生发帖计数减一并联动刷新大盘月度发帖统计与排名）；③前端视图与交互防护：`FeedListView`、`PostDetailView`、`StudentPostsDrilldownView` 三大触点全面接入权限校验（仅 `isTeacher` 为 true 时渲染警示删除按钮，学生视角保持隐蔽无权限），删除操作统一配备二次确认模态弹窗（标明学生作者姓名及不可逆警示），详情页确认后安全退出并给出即时 SnackBar 反馈；④编写专用测试集 `teacher_delete_post_test.dart`，涵盖学生无权限、教师列表卡片删除+二次弹窗、详情页删除自动退回、StatsViewModel 穿透联动扣减发帖量等核心用例；⑤全量 25 项自动化测试 100% 通过，`flutter analyze` 保持 0 错误 0 警告，模拟器热重载真实操作验证闭环 | `feed_repository.dart`, `mock_feed_repository.dart`, `stats_repository.dart`, `mock_stats_repository.dart`, `feed_viewmodel.dart`, `stats_viewmodel.dart`, `feed_list_view.dart`, `post_detail_view.dart`, `student_posts_drilldown_view.dart`, `teacher_delete_post_test.dart` | Streaky & Antigravity |
-| 2026-10-13 | ✅ 已完成 | 第二阶段后端启动与第一阶段业务落地（Spring Boot 3 + Java 17 + MyBatis-Plus + MySQL/H2 + JWT + OpenAPI 架构落地）：①工程骨架与运行环境适配：搭建 `backend/` 模块，配置服务端口 `8088` 避让本地进程占用，提供生产 MySQL 与开发 H2 兼容模式；②统一规范与基础设施：统一结果封装 `Result<T>`、全局异常拦截 `GlobalExceptionHandler`、BCrypt 密码哈希、JWT 无状态拦截器与 `UserContext` 上下文机制、MyBatis-Plus 自动时间填充；③组织业务规则严格对齐：设计 `sys_user` 表与 DDL/种子数据，实现登录、注册（强制学生两级技术部门归类、教师独立分类）、获取个人资料 `GET /api/user/me`、更新资料 `PUT /api/user/profile` 与组织通讯录 `GET /api/user/contacts`（教师置顶，学生按组织树展示）；④质量保证与实测验证：编写 `AuthServiceTest` 与 `UserControllerTest`，自动化测试 10/10 项（100% 通过），完成编译打包与实时 HTTP 请求调用验证；输出 `backend/README.md` | `backend/pom.xml`, `application.yml`, `schema.sql`, `data.sql`, `UserEntity.java`, `UserMapper.java`, `AuthService.java`, `UserService.java`, `AuthController.java`, `UserController.java`, `backend/README.md`, 全量后端单元与集成测试 | Streaky & Antigravity |
-| 2026-10-18 | ✅ 已完成 | 编写并归档全量后端服务接口文档与 WebSocket 网关技术规范：系统整理统一数据响应结构、全局业务状态码、JWT 鉴权机制、演示账号矩阵、身份认证（登录/注册）、用户与通讯录、即时通讯单聊、附件上传与 `/ws/chat` 全生命周期信令（PING/PONG、SEND/ACK、MESSAGE、READ/READ_RECEIPT），提供 cURL 与 PowerShell 快速调试脚本，产出 `backend/API_DOCUMENTATION.md` | `backend/API_DOCUMENTATION.md`, `backend/README.md` | Streaky & Antigravity |
-| 2026-10-18 | ✅ 已完成 | 移动端工业级/企业级审美重构（第一阶段）：①响应 Streaky 指令重构背景水印，保持通铺但等比例缩小 50%（`scaleFactor: 0.50`）居顶优雅展示，不拉伸不变形，透明度优化至 0.12 保证绝佳对比度；②头像全面升级现代 Squircle 超椭圆（`BorderRadius.circular(size * 0.26)`）与精致微边框微投影；③单聊界面彻底移除冗余 ActionChip，替换为主流企业级单行输入栏与 `+` 多媒体抽屉（照片/文档）；④教师数据看板升级双层现代控制卡片（月度 Chip、右侧规范导出按钮、横向部门 FilterChip）；⑤修复 ColorScheme tertiary 语义色彩；⑥真机模拟器验证与 25/25 自动化测试 100% 通过 | `app_background.dart`, `app_avatar.dart`, `app_theme.dart`, `chat_detail_view.dart`, `conversation_list_view.dart`, `stats_dashboard_view.dart`, `main_shell_view.dart`, `profile_view.dart`, 全量测试集 | Streaky & Antigravity |
-| 2026-10-18 | ✅ 已完成 | 注册界面轻量典雅重构与全页面背景上下左右完全居中：①注册页面彻底删除 AppBar 顶栏“新成员注册”字样，仅保留左上角纯净返回箭头；②取消注册页面通铺水印包装，参考登录页视觉样式，将哈工大校徽校名素材直接置于表单顶部（自然宽高比，高度 100dp），配合艺术字体（Baskerville 斜体、钢青蓝 `#4A72A8`）标题「加入 WeRun Studio」与副标题；③其他所有页面（会话列表、单聊详情、动态广场、教师数据看板、微信风格个人中心等）统一优化为背景图片**上下左右完全居中**（`Alignment.center`，50% 缩小无拉伸，0.20 柔和呼吸透明度）；④真机模拟器多页面实机截图验证视觉效果；⑤`flutter analyze` 保持 0 错误 0 警告，全量 25/25 自动化测试 100% 通过 | `register_view.dart`, `app_background.dart` | Streaky & Antigravity |
-| 2026-10-18 | ✅ 已完成 | 底部导航栏与界面体验全面深度打磨：①彻底清除底部导航栏下方的白色遮罩（将导航栏从 `Scaffold.bottomNavigationBar` 槽位重构至 `Scaffold.body` 的 `Stack` 层级，页面内容 100% 通铺至屏幕最底端，实现真正的全通透无遮罩穿透）；②将导航栏毛玻璃透明度大幅提升至 `0.28`（高透高斯毛玻璃，底层卡片、文字与校徽清晰可见）；③引入 `PageView` + `PageController` 驱动底部导航切换时的丝滑横向平移动画（`Curves.easeInOutCubic`，300ms），彻底消除切页突兀感；④将「发动态」按钮从底部右下角迁移至页面顶部右侧操作栏，彻底解决与底部悬浮导航栏重叠的问题；⑤按指令严格移除数据看板按钮右上角小蓝点；⑥彻底删除消息页面顶部 TabBar 旁的“即时同步”小字与刷新按钮，分栏满宽对称纯净；⑦全量 25/25 自动化测试 100% 通过，`flutter analyze` 保持 0 错误 0 警告 | `floating_glass_nav_bar.dart`, `main_shell_view.dart`, `feed_list_view.dart`, `conversation_list_view.dart`, `chat_two_tabs_test.dart` | Streaky & Antigravity |
-| 2026-10-18 | ✅ 已完成 | 后端核心业务第二阶段推进（组织动态社区 Feed 模块服务与权限管控全面落地）：①数据库模式扩展：设计 `feed_post`、`feed_post_like`、`feed_comment` 表结构，建立唯一索引防止并发重复点赞，并在 `schema.sql` 与 `data.sql` 中注入与移动端 Mock 完全一致的演示动态、点赞与评论种子数据；②分层业务架构实现：编写 `PostEntity`、`PostLikeEntity`、`CommentEntity`、`PostMapper`（含原子计数 CAS/CASE 安全递增减）、DTO（`PostDTO`、`CreatePostRequest`、`CommentDTO`、`CreateCommentRequest`）、`FeedService` 与 `FeedServiceImpl`；③核心接口能力：实现动态广场分页流（倒序排列、作者与部门聚合、当前登录用户 `isLiked` 状态计算、支持 `authorId` 穿透过滤）、发布图文动态、点赞与取消点赞原子切换、发表评论与列表查询；④严格 RBAC 安全权限管控：实现教师专属删帖接口 `DELETE /api/feed/posts/{id}`（非教师角色强制拦截并抛出 `403 Forbidden`，教师调用在 `@Transactional` 中级联物理清除关联点赞与评论记录）；⑤质量保证与端到端测试：新增 `FeedServiceTest` 与 `FeedControllerTest`，全量 34 项测试 100% 通过（0 失败 0 错误）；⑥更新维护 `API_DOCUMENTATION.md`（新增第六章）与 `backend/README.md` | `schema.sql`, `data.sql`, `PostEntity.java`, `PostLikeEntity.java`, `CommentEntity.java`, `PostMapper.java`, `PostLikeMapper.java`, `CommentMapper.java`, `PostDTO.java`, `CreatePostRequest.java`, `CommentDTO.java`, `CreateCommentRequest.java`, `FeedService.java`, `FeedServiceImpl.java`, `FeedController.java`, `FeedServiceTest.java`, `FeedControllerTest.java`, `API_DOCUMENTATION.md`, `backend/README.md` | Streaky & Antigravity |
-| 2026-10-18 | ✅ 已完成 | 落地工程化改造与生产级体验优化（六大业务防线与工程细节全量闭环）：①彻底移除所有快捷测试通道（删除快捷登录 Chips、清除硬编码默认账号密码、剔除个人中心切换演示账号抽屉与系统架构演示栏目，名片改为只读卡片）；②修复登录闪屏与过渡 Bug：解耦冷启动 Token 恢复与用户表单提交状态（`isInitializing`），根治登录时销毁重建 `LoginView` 导致的静态页面闪烁；③错误呈现直观化与本地偏好存储：引入 `shared_preferences` 持久化存储 JWT Token 与上次登录手机号（自动预填）；账号密码错误时在表单上方以醒目红底圆角警示条直观展示错误原因，编辑时自动清除；④自聊业务防线与通讯录标注：通讯录当前用户标定 `[我]` 标签并将发起按钮设为 `[本人]`，点击弹出 SnackBar 拦截“无法向自己发起即时通讯”，聊天详情页自聊场景禁用输入并友好提示；⑤底部导航栏任意跨页切换动效重构：使用 `AnimatedSwitcher` + 动态方向 `SlideTransition` 替代 `PageView`，跨页切换（如“我的”切到“消息”）仅在两页间单向平滑平移，绝不渲染穿透中间页面；⑥学号/工号可空与教师注册精简：学生学号改为选填并彻底删除 `hintText`，教师身份注册彻底隐藏学号/工号填写项并向后端直传 `null`；⑦全量会话持久化与登录界面视觉优化：调大登录页「账号登录」与下方输入框间距（20dp），消除边框重叠；实现用户登录会话全生命周期持久化（`saveCurrentUser`），应用冷启动即刻秒级恢复登录态，二次打开直接进入主界面；⑧全量自动化测试与真机验证：`flutter analyze` 保持 0 错误 0 警告，全量 25/25 单元与组件测试 100% 通过，Android 模拟器实机端到端全流程验证闭环 | `app_preferences.dart`, `pubspec.yaml`, `login_view.dart`, `register_view.dart`, `main.dart`, `conversation_list_view.dart`, `chat_detail_view.dart`, `profile_view.dart`, `main_shell_view.dart`, `http_auth_repository.dart`, `mock_auth_repository.dart`, 全量自动化测试集与实机截图 | Streaky & Antigravity |
-| 2026-10-19 | ✅ 已完成 | 全栈双 Token 静默刷新体系与并发防重互斥锁落地、学习与大厂面试级深度解析文档交付：①后端 Spring Boot 3 改造：配置短效 Access Token（30分钟）与长效 Refresh Token（14天）；`JwtUtils` 引入 `tokenType` 注入（ACCESS/REFRESH）；业务拦截器 `JwtInterceptor` 防混淆攻击拦截；新增刷新 DTO（`RefreshTokenRequest`、`TokenRefreshResponse`）与接口 `POST /api/auth/refresh`；`AuthServiceImpl` 实现解码校验、数据库实体合法性检查与半衰期滑动续签（Sliding Window Expiration）；补充单元测试集 `AuthServiceTest` 与 `UserControllerTest`，50/50 项测试 100% 通过；②移动端 Flutter 改造：升级 `AppPreferences` 支持双 Token 持久化与向下兼容；`ApiClient` 实现 401 自动拦截、基于 Dart `Completer<bool>` 的轻量异步互斥锁（Mutex Lock）、并发挂起队列与静默刷新后自动重放（Replay）机制、`onAuthExpired` 全局失效回调绑定；`HttpAuthRepository` 与 `AuthViewModel` 双向对齐；新增 `dual_token_storage_test.dart`，全量 28/28 项测试 100% 通过；③产出高价值面试与学习文档：系统输出《登录状态持久化与双 Token 静默刷新深度解析（源码剖析与面试指南）》，包含全链路 Mermaid 时序图、前后端并发与安全机制源码逐行剖析、大厂（字节/阿里/腾讯）高频 5 组核心 Q&A 与满分回答话术，归档于 `docs/LOGIN_DUAL_TOKEN_DEEP_DIVE.md` | `JwtUtils.java`, `JwtInterceptor.java`, `AuthServiceImpl.java`, `AuthController.java`, `RefreshTokenRequest.java`, `TokenRefreshResponse.java`, `AuthServiceTest.java`, `app_preferences.dart`, `api_client.dart`, `http_auth_repository.dart`, `auth_viewmodel.dart`, `dual_token_storage_test.dart`, `docs/LOGIN_DUAL_TOKEN_DEEP_DIVE.md` | Streaky & Antigravity |
-| 2026-10-19 | ✅ 已完成 | 教师端数据看板长周期日期选择交互升级：①痛点根治：彻底废弃易手滑且难以支持多年度检索的横向滚动 ChoiceChips 单排列表；②三位一体复合交互架构：重构为「相邻月快速步进（`‹` 上一月 / `›` 下一月）+ 年月点击触发器 + 12个月网格与年份穿透模态面板（BottomSheet）」；③体验细节：支持跨任意年份穿透选择，12个月矩阵布局一目了然，未到来的未来月份自动置灰防误触，提供「当月」/「上月」一键快捷跳转，不可前进至未来时自动禁用右箭头；④架构解耦与测试覆盖：`StatsViewModel` 新增年月解析、格式化及步进辅助方法；`stats_dashboard_view_test.dart` 补充步进及网格选择切月交互测试，全量 28/28 测试 100% 通过，`flutter analyze` 保持 0 错误 0 警告 | `stats_viewmodel.dart`, `stats_dashboard_view.dart`, `stats_dashboard_view_test.dart` | Streaky & Antigravity |
-| 2026-10-20 | ✅ 已完成 | 修复退出登录后切换账号的消息列表串扰与首帧闪烁缺陷（多层防线架构落地）：①根本原因定位：根级 Provider 单例在登出后未清除私有内存会话数据，新账号登入首帧网络响应未到达前因内存存在旧列表而触发短暂渲染；②四道隔离防线建设：防线一（主动清理）：`ProfileView` 登出确认弹窗直接调用 `ChatViewModel.clearSession()` 彻底清除旧缓存；防线二（容器响应）：`main.dart` 将 `ChatViewModel` 升级为 `ChangeNotifierProxyProvider<AuthViewModel, ChatViewModel>`，在 `authVm.currentUser == null` 或切换不同用户 ID 时自动静默清除会话缓存；防线三（视图强校验）：`ConversationListView` 的最近会话 `_buildRecentMessagesView` 与联系人 `_buildContactsView` 双重校验 `chatVm.syncedUserId == currentUser.id`，未就绪时严格渲染 `CircularProgressIndicator` 绝不上屏；防线四（模型去旧）：`ChatViewModel.startRealtimeSync` 接入新旧用户比对，检测到变更即刻清除旧数据并重置加载态；③自动化测试验证：在 `chat_two_tabs_test.dart` 补充账号注销重登防串扰与无闪烁断言测试，全量 29/29 项测试 100% 通过，`flutter analyze` 保持 0 错误 0 警告 | `chat_viewmodel.dart`, `conversation_list_view.dart`, `profile_view.dart`, `main.dart`, `chat_two_tabs_test.dart` | Streaky & Antigravity |
-| 2026-10-20 | ✅ 已完成 | 生产级 MySQL 数据库环境无缝切换与全栈联调验证：①配置与持久化落盘：在本地 MySQL 8.4 中成功创建 `icephone_werun` 数据库并执行初始化脚本；主配置激活 `mysql` Profile；将 `application-mysql.yml` 中的 `spring.sql.init.mode` 调整为 `never` 避免后续重启重复执行脚本破坏持久化数据；②后端连通性与实测验证：后端在 8088 端口平稳运行，通过真实的 `POST /api/auth/login` 请求成功实现从 MySQL 数据库查询用户凭据、BCrypt 密码比对与双 Token 颁发全链路验证；③移动端真实网络联调就绪：移动端 `ApiClient` 已具备自动网络平台路由（Android 模拟器自动走 `10.0.2.2:8088`，Windows/Web 自动走 `localhost:8088`），前后端与 MySQL 完全接通并具备真实联调调试能力 | `application-mysql.yml`, `application.yml`, `backend/src/main/resources/db/` | Streaky & Antigravity |
-| 2026-10-20 | ✅ 已完成 | 落地方向 A 阶段一（真实相册选图、相机拍照、文档选择与多媒体上传全链路打通）：①原生依赖与权限集成：在 `pubspec.yaml` 引入 `image_picker` 与 `file_picker`，在 `AndroidManifest.xml` 中配置相机、媒体与网络权限；②底层网络上传与自适应回显：`ApiClient` 实现 `uploadMultipartFile`（多部件表单、Token 鉴权、401 自动静默重试），并新增 `resolveStaticUrl` 智能转换相对路径为宿主（Android 模拟器/真机/PC）绝对地址；③仓储与 ViewModel 解耦：`IChatRepository`、`IFeedRepository` 规范定义 `uploadFile` 与 `uploadImage`，在 Mock 与 Http 仓储中完成双向闭环；④单聊交互去假存真：`ChatDetailView` 废除模拟发送，点击多媒体弹出「相册选择」、「拍摄照片」、「文件/文档」原生选择，上传成功后生成真实消息，图片气泡支持骨架加载与失败兜底，文档气泡展示真实名称与大小；⑤动态发布支持真实选图：`CreatePostDialog` 废除死板 Unsplash 假图，支持相册真实多选、实时本地预览、右上角单张删除角标，发布时先并发上传至后端获取真实落盘 URL 再发布；⑥质量保证：编写 `upload_and_static_url_test.dart`，全量 32/32 项测试 100% 通过，`flutter analyze` 保持 0 错误 0 警告 | `image_picker`, `file_picker`, `api_client.dart`, `chat_detail_view.dart`, `create_post_dialog.dart`, `feed_list_view.dart`, `post_detail_view.dart`, `upload_and_static_url_test.dart` | Streaky & Antigravity |
-| 2026-10-20 | ✅ 已完成 | 落地方向 A 阶段二（消息发送状态机、弱网异常兜底与错误一键重发全闭环）：①模型层扩展：`MessageModel` 引入 `MessageStatus`（`sending`, `success`, `failed`），支持乐观即时插入与状态流转；②ViewModel 状态机闭环：`ChatViewModel` 引入 `_dispatchSendMessage`，本地发送瞬时上屏（`sending`），网络调用成功转为 `success` 并同步最新 ID 与时间戳，网络异常/弱网超时捕获转为 `failed`；实现 `resendMessage(clientMsgId)` 支持失败消息一键重传；③视图层仿微信工业级交互：`ChatDetailView` 针对己方消息提供状态指示器，发送中气泡左侧展示呼吸转圈，发送失败展示醒目红感叹号；点击红感叹号弹出重发确认对话框，确认后即刻触发重发；底部状态栏对应呈现“发送中”/“发送失败”/“已读”/“未读”；④质量保证：编写 `chat_message_state_machine_test.dart`，涵盖乐观上屏、成功完成、网络异常失败与重发成功全场景，全量 34/34 项测试 100% 通过，`flutter analyze` 保持 0 错误 0 警告 | `message_model.dart`, `chat_viewmodel.dart`, `chat_detail_view.dart`, `chat_message_state_machine_test.dart` | Streaky & Antigravity |
-| 2026-11-10 | ✅ 已完成 | 落地方向 A 阶段三（移动端本地 SQLite 离线消息与会话存储引擎落地）：①引擎与物理隔离：在 `core/storage/local_chat_db.dart` 封装 `LocalChatDb` 单例，通过 `owner_user_id` 建立复合索引与物理隔离，杜绝多账号串扰；自适应平台 FFI 运行环境；②高性能事务批处理：采用 SQLite `batch` 事务提交历史消息落盘与最近会话持久化；③Cache-Aside / SWR 机制闭环：`ChatViewModel.enterChat` 与 `loadConversations` 优先从本地 SQLite 秒开读取历史消息（0ms 视觉直达，告别白屏菊花），后台异步发起网络拉取增量合并；④断网弱网自愈：`HttpChatRepository` 网络请求异常时自动降级从本地 SQLite 返回，发送中消息落盘并在网络回包后就地更新状态；⑤质量保证：新增 `local_chat_db_test.dart` 覆盖物理隔离、批量写入、状态更新与单用户清理全场景，全量 39/39 项测试 100% 通过，`flutter analyze` 保持 0 错误 0 警告 | `local_chat_db.dart`, `http_chat_repository.dart`, `chat_viewmodel.dart`, `main.dart`, `local_chat_db_test.dart` | Streaky & Antigravity |
-| 2026-11-10 | ✅ 已完成 | 阿里云轻量应用服务器 Docker 容器化编排套件全量交付：①全栈多容器编排：在 `deploy/` 下构建 `docker-compose.yml`，统一编排生产级 MySQL 8.4、Spring Boot 3 后端与 Nginx 高性能网关；②数据库自动初始化：`01_schema.sql` 与 `02_data.sql` 挂载至 `/docker-entrypoint-initdb.d/` 首次启动全自动建表和初始化演示数据；③云服务器轻量化运行时：采用 `eclipse-temurin:17-jre-alpine` 极简镜像并配置 JVM 堆内存上限 512M，防止 2G 内存云服务器 OOM；④网关与长连接支持：Nginx 配置 80 端口反向代理、50M 附件上传放行与 WebSocket 协议升级（`Upgrade`/`Connection: upgrade`）；⑤一键自动化部署脚本：编写 `deploy.sh`（自动安装 Docker/Compose、环境自愈、一键构建拉起）与 Windows 本地打包脚本 `package.bat`；⑥移动端灵活路由：`ApiClient` 与 `HttpChatRepository` 支持 `--dart-define=API_URL=http://<公网IP>` 动态配置；输出《阿里云轻量应用服务器一键部署指南》| `deploy/docker-compose.yml`, `deploy/backend/Dockerfile`, `deploy/nginx/conf.d/app.conf`, `deploy/deploy.sh`, `deploy/package.bat`, `deploy/README.md` | Streaky & Antigravity |
-| 2026-11-11 | ✅ 已完成 | 修复真机调试 Android SDK 36 与 `file_picker` AAR 元数据编译校验失败缺陷：①痛点根因定位：官方插件 `flutter_plugin_android_lifecycle: 2.0.35` 等升级至 Android 16 (API 36)，要求 `compileSdk >= 36`，而第三方插件 `file_picker` 硬编码为 API 34，导致 Gradle 在真机调试执行 `checkDebugAarMetadata` 时报错拦截；②无损适配与全局编译治理：在 `mobile/android/app/build.gradle.kts` 中明确设置 `compileSdk = 36`；在根目录 `mobile/android/build.gradle.kts` 中为所有 `subprojects` 增加状态自适应的 `afterEvaluate` 反射钩子，将所有插件模块统一动态对齐至 `compileSdkVersion(36)`；③真机编译与自动化测试闭环：成功编译生成 `app-debug.apk`，`flutter analyze` 保持 0 错误 0 警告，全量 39/39 项单元与集成测试 100% 通过 | `mobile/android/app/build.gradle.kts`, `mobile/android/build.gradle.kts` | Streaky & Antigravity |
-| 2026-11-11 | ✅ 已完成 | 移动端生产级云服务器网络直连与明文 HTTP 权限适配：①默认服务路由切换：在 `mobile/lib/core/network/api_client.dart` 中将默认 Base URL 指向云服务器地址 `http://<服务器IP>:8088`，IM 长连接自动对齐推导为 `ws://<服务器IP>:8088`，并保留 `--dart-define=API_URL` 覆盖能力；②规避 Android 9+ Cleartext 限制：在 `mobile/android/app/src/main/AndroidManifest.xml` 的 `<application>` 标签中配置 `android:usesCleartextTraffic="true"`，消除真机对 HTTP 端口的底层系统拦截；③实测远程服务连通性（TCP 8088 端口通过，返回标准 401 状态），`flutter analyze` 0 错误 0 警告，全量 39 项测试 100% 通过 | `api_client.dart`, `AndroidManifest.xml` | Streaky & Antigravity |
-| 2026-11-11 | ✅ 已完成 | 修复教师数据看板导出路径不明确、彻底移除学生端越权切换按钮：①严格落实权限边界：在 `StatsDashboardView` 中彻底移除学生视角的「切换至教师视角」按钮，替换为安全合规的锁定提示说明卡片；②报表真实落地与可视化路径交付：升级 `_showExportDialog`，将选定月份的全部成员统计指标真实序列化为带 UTF-8 BOM 的标准 CSV 报表并写入本地文件系统，弹窗完整呈现绝对文件路径并支持一键复制到剪贴板，彻底解决用户不知道导出文件去向的痛点；③测试集维护：更新 `stats_dashboard_view_test.dart` 断言，全量 39 项测试 100% 通过，`flutter analyze` 保持 0 错误 0 警告 | `stats_dashboard_view.dart`, `stats_dashboard_view_test.dart` | Streaky & Antigravity |
-| 2026-11-11 | ✅ 已完成 | 修复后端图片上传 Tomcat 相对路径异常、会话双向实时同步与数据看板月份自适应：①根治内嵌 Tomcat 相对路径文件保存缺陷：在 `FileUploadController` 中废除 `file.transferTo`，改用绝对规范化路径结合 Java 原生 NIO `Files.copy`，在 `WebMvcConfig` 中自愈静态资源注册路径，成功重新编译打出新 Jar 包；②实现单聊会话内秒级双向实时同步：在 `ChatViewModel` 中为 `enterChat` 引入 `_activeChatTimer` 增量同步机制（每 2s 差异比对合并），退出会话时通过 `leaveChat()` 安全回收，并在 `ChatDetailView` 中接入消息增量自动滚动到底部，彻底解决不退回列表看不到新消息的缺陷；③数据看板月份动态自适应当前自然月份：`StatsViewModel` 移除 `2026-10` 死板硬编码，引入 `currentMonthString` 与动态生成前后 6 个月矩阵，进入即刻对齐当前月，全量 39 项测试 100% 通过，`flutter analyze` 保持 0 错误 0 警告 | `FileUploadController.java`, `WebMvcConfig.java`, `ChatViewModel.java`, `chat_detail_view.dart`, `StatsViewModel.java`, `teacher_delete_post_test.dart` | Streaky & Antigravity |
-| 2026-11-11 | ✅ 已完成 | 根治数据看板 RenderFlex 布局溢出、消息列表实时新消息感知与未读小红点状态机闭环：①根除布局溢出：`StatsDashboardView` 中的锁定说明文本引入 `Flexible` 弹性自适应，彻底消除 26 像素右侧溢出黄黑条；②会话列表后台秒级静默感知：`ConversationListView` 启用 `startRealtimeSync(uid, periodic: true)`，每 2s 静默检测最新会话与消息，有新消息立刻点亮未读红点与内容摘要；离开列表时仅挂起轮询（`pauseListPolling`），不再粗暴清空绑定用户；③未读红点精准消除状态机：点击进入单聊即刻在本地将该会话 `unreadCount` 清零消除红点；在单聊内部停留接收到新消息时，视为已读并立即向后端发起 `markAsRead`，退出会话时（`leaveChat`）再次确保已读落盘，彻底解决在聊天内接收到消息返回列表后反常出现未读小红点的缺陷；全量 39 项测试 100% 通过，`flutter analyze` 保持 0 错误 0 警告 | `stats_dashboard_view.dart`, `chat_viewmodel.dart`, `conversation_list_view.dart`, `chat_detail_view.dart` | Streaky & Antigravity |
-| 2026-11-11 | ✅ 已完成 | 消息列表界面极简纯净化与 Git 提交：①消息列表顶部彻底删除右侧多余的“即时同步”文字标签与绿点，TabBar 胶囊完全居中对称呈现，呼吸感与秩序感拉满；②联系人顶栏彻底移除冗余刷新图标，保留自然的原生下拉刷新手势；③优化仓库安全与 `.gitignore` 规则，过滤动态上传附件并保护占位符；保持全量测试 100% 通过并完成 GitHub 远程推送 | `conversation_list_view.dart`, `.gitignore`, `README.md` | Streaky & Antigravity |
-| 2026-12-14 | ✅ 已完成 | 公开仓库安全脱敏与后端地址本地自适应还原：①将 `ApiClient` 默认后端地址恢复为本地开发自适应（Web/桌面走 `localhost:8088`，Android 模拟器走 `10.0.2.2:8088`，支持 `--dart-define=API_URL` 覆盖）；②移除代码与文档中暴露的服务器公网 IP 与个人姓名，将 `jwt.secret` 与数据库密码配置脱敏为环境变量读取及本地开发占位符；③在 `README.md` 中补充 Public 公开仓库安全开发规范，并重建无历史单一干净提交彻底抹除旧提交历史 | `api_client.dart`, `application.yml`, `application-dev.yml`, `application-mysql.yml`, `JwtUtils.java`, `README.md` | Streaky & Antigravity |
-| 下一阶段 | 待启动 | 阿里云服务器实机运行与多端联调验收；移动端 Release APK 签名打包；第三阶段：Web 端 PC 宽屏教师管理工作台 | - | Streaky & Antigravity |
+### 组织动态社区 (Feed)
+- **仿微博动态流**：支持多图与文本动态发布、点赞微动效、多级评论抽屉与独立动态详情页。
+- **教师删帖管理权限**：仅教师身份可在动态广场、动态详情页与数据穿透明细中执行违规动态删除（含防误触二次确认弹窗及级联数据清理）。
 
+### 教师端数据看板 (Stats Board)
+- **月度发帖统计**：教师专属数据大盘，支持相邻月份步进、跨年份月份面板快速切换与组织/部门筛选。
+- **明细穿透与报表导出**：支持点击任意学生查看其全部发帖详情，并支持一键导出带 UTF-8 BOM 的标准 CSV 统计报表。
 
+---
 
+## 3. 工程结构与技术栈
 
+```text
+IcePhone-WeRun-Studio/
+├── mobile/          # Flutter 跨平台客户端 (MVVM 架构, Provider, SQLite, HTTP/WS)
+├── backend/         # Spring Boot 3 后端 (Java 17, MyBatis-Plus, MySQL/H2, JWT, WebSocket)
+├── deploy/          # Docker Compose 容器化编排与 Nginx 反向代理配置
+├── docs/            # 架构与双 Token 认证机制深度解析文档
+├── AGENTS.md        # 团队协作、Git/Public 安全红线与数据库迁移规范
+└── README.md        # 项目介绍与功能说明
+```
 
+---
 
+## 4. 本地快速启动
 
+### 启动后端服务 (`backend/`)
+默认配置已适配本地开发与测试环境，支持 H2 内存数据库或本地 MySQL：
+```bash
+cd backend
+mvn spring-boot:run
+```
+- 后端默认监听端口：`8088`
+- 连接生产/独立 MySQL 时，请通过环境变量传入 `MYSQL_HOST`、`MYSQL_USER`、`MYSQL_PWD` 与 `JWT_SECRET`。
+
+### 启动移动端客户端 (`mobile/`)
+`ApiClient` 默认自适应本地后端地址（Web/桌面端走 `http://localhost:8088`，Android 模拟器走 `http://10.0.2.2:8088`）：
+```bash
+cd mobile
+flutter pub get
+flutter run
+```
+- 如需真机联调或连接指定后端地址，可通过构建参数动态注入：
+  ```bash
+  flutter run --dart-define=API_URL=http://<目标服务地址>:8088
+  ```
