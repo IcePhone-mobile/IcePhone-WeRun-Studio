@@ -70,10 +70,14 @@ mobile/lib/
    - 运行时产生的附件（`**/uploads/*`）、日志（`*.log`）与本地缓存数据库严禁纳入版本控制，只保留 `.gitkeep` 占位。
 4. **生产部署最小暴露原则**：
    - 线上部署务必关闭 H2 Console、Swagger UI 等调试接口，数据库端口（如 `3306`）仅允许本机或内网访问，禁止直接暴露于公网；正式对外服务优先启用 HTTPS / WSS 加密传输。
-5. **分支、提交与应急处置规范**：
-   - 稳定分支 `main`，开发集成分支 `develop`，功能分支 `feature/*`。
-   - 提交信息语义化（`feat:`、`fix:`、`refactor:`、`docs:`、`chore:`），通过 Pull Request 进行代码审查合入。
-   - `git push` 前执行 `git diff --cached` 自检；一旦误提交敏感信息至公开分支，须立即在服务端轮换密钥与密码，并清理 Git 提交历史。
+5. **分支开发、提交规范与 Git Hook**：
+   - **主干分支**：稳定发布分支为 `main`，日常开发集成分支为 `develop`。**严禁直接在 `main` 或 `develop` 分支上直接编写与提交业务代码**。
+   - **新建分支强制要求**：每次开发新需求、修复 Bug 或调整文档，**必须基于最新的 `develop`（紧急修复基于 `main`）创建独立新分支**后再进行开发与提交（如 `feature/<模块>-<简述>`、`fix/<问题>-<简述>`、`docs/<内容>`），开发自测完成后通过 **Pull Request** 审核合入目标分支。
+   - **语义化提交规范**：提交信息必须遵循 `<type>(<scope>): <subject>` 或 `<type>: <subject>` 格式，允许类型包括 `feat`、`fix`、`refactor`、`docs`、`style`、`test`、`chore`、`perf`、`ci`、`build`、`revert`；项目根目录 `.githooks/commit-msg` 已配置自动校验钩子，首次拉取仓库后执行以下命令启用：
+     ```bash
+     git config core.hooksPath .githooks
+     ```
+   - **推送前自检与应急**：`git push` 前执行 `git diff --cached` 自检；一旦误提交敏感信息至公开分支，须立即在服务端轮换密钥与密码，并清理 Git 提交历史。
 
 ---
 
