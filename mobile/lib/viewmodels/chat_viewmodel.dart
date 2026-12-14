@@ -1,0 +1,416 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:icephone_mobile/core/storage/local_chat_db.dart';
+import 'package:icephone_mobile/data/models/message_model.dart';
+import 'package:icephone_mobile/data/models/user_model.dart';
+import 'package:icephone_mobile/data/repositories/chat_repository.dart';
+
+class ChatViewModel extends ChangeNotifier {
+  final IChatRepository _chatRepo;
+
+  List<ConversationModel> _recentConversations = [];
+  List<UserModel> _contacts = [];
+  List<MessageModel> _messages = [];
+
+  bool _isLoadingRecent = false;
+  bool _isLoadingContacts = false;
+  bool _isRefreshingContacts = false;
+  bool _isLoadingMessages = false;
+  String? _activePartnerId;
+
+  Timer? _realtimeTicker;
+  Timer? _activeChatTimer;
+  String? _syncedUserId;
+  StreamSubscription<MessageModel>? _messageSubscription;
+
+  ChatViewModel({required IChatRepository chatRepository})
+      : _chatRepo = chatRepository {
+    _initMessageSubscription();
+  }
+
+  void _initMessageSubscription() {
+    _messageSubscription = _chatRepo.messageStream.listen((msg) {
+      if (_syncedUserId == null) return;
+      if (msg.senderId == _syncedUserId || msg.receiverId == _syncedUserId) {
+        // 如果正在单聊，则将收到的消息加入消息列表（去重与状态同步）
+        if (_activePartnerId != null &&
+            (msg.senderId == _activePartnerId || msg.receiverId == _activePartnerId)) {
+          final existingIdx = _messages.indexWhere(
+            (m) => (m.clientMsgId.isNotEmpty && m.clientMsgId == msg.clientMsgId) ||
+                   (m.id.isNotEmpty && m.id == msg.id),
+          );
+          if (existingIdx != -1) {
+            _messages[existingIdx] = msg.copyWith(status: MessageStatus.success);
+          } else {
+            _messages.add(msg.copyWith(status: MessageStatus.success));
+          }
+          // 当前处于该聊天界面，该消息即刻视为已读，同步清零本地计数并通知服务端落盘
+          final idx = _recentConversations.indexWhere((c) => c.partner.id == _activePartnerId);
+          if (idx != -1) {
+            _recentConversations[idx] = _recentConversations[idx].copyWith(unreadCount: 0);
+          }
+          _chatRepo.markAsRead(_syncedUserId!, _activePartnerId!);
+          notifyListeners();
+        }
+        // 即时静默刷新“最近”会话列表与未读数
+        loadConversations(_syncedUserId!, silent: true);
+      }
+    });
+  }
+
+  List<ConversationModel> get conversations => _recentConversations;
+  List<ConversationModel> get recentConversations => _recentConversations;
+  List<UserModel> get contacts => _contacts;
+  List<MessageModel> get messages => _messages;
+  String? get activePartnerId => _activePartnerId;
+  String? get syncedUserId => _syncedUserId;
+
+  bool get isLoadingConversations => _isLoadingRecent;
+  bool get isLoadingRecent => _isLoadingRecent;
+  bool get isLoadingContacts => _isLoadingContacts;
+  bool get isRefreshingContacts => _isRefreshingContacts;
+  bool get isLoadingMessages => _isLoadingMessages;
+
+  int get totalUnreadCount =>
+      _recentConversations.fold(0, (sum, c) => sum + c.unreadCount);
+
+  @override
+  void dispose() {
+    _messageSubscription?.cancel();
+    _activeChatTimer?.cancel();
+    stopRealtimeSync();
+    super.dispose();
+  }
+
+  /// 彻底清空所有用户私有缓存（退出登录、会话过期、或切换账号时调用）
+  void clearSession({bool notify = true}) {
+    stopRealtimeSync();
+    _activeChatTimer?.cancel();
+    _activeChatTimer = null;
+    _recentConversations = [];
+    _contacts = [];
+    _messages = [];
+    _activePartnerId = null;
+    _isLoadingRecent = false;
+    _isLoadingContacts = false;
+    _isRefreshingContacts = false;
+    _isLoadingMessages = false;
+    _syncedUserId = null;
+    if (notify) {
+      notifyListeners();
+    }
+  }
+
+  /// 开启即时通讯自动刷新机制 (默认启用周期轮询，每 2 秒静默拉取一次最新会话状态)
+  void startRealtimeSync(String currentUserId, {bool periodic = true}) {
+    if (_syncedUserId == currentUserId && (!periodic || _realtimeTicker != null)) return;
+
+    // 若绑定的用户发生变更，先同步清空前一用户的脏数据，防止首帧出现闪烁
+    if (_syncedUserId != null && _syncedUserId != currentUserId) {
+      _recentConversations = [];
+      _contacts = [];
+      _messages = [];
+      _activePartnerId = null;
+    }
+
+    _realtimeTicker?.cancel();
+    _syncedUserId = currentUserId;
+
+    // 立即执行一次加载
+    loadConversations(currentUserId, silent: false);
+    loadContacts(currentUserId);
+
+    if (periodic) {
+      _realtimeTicker = Timer.periodic(const Duration(seconds: 2), (_) {
+        if (_syncedUserId != null) {
+          loadConversations(_syncedUserId!, silent: true);
+        }
+      });
+    }
+  }
+
+  /// 暂时挂起会话列表的定时轮询 (如进入单聊时)，但不清空 _syncedUserId
+  void pauseListPolling() {
+    _realtimeTicker?.cancel();
+    _realtimeTicker = null;
+  }
+
+  /// 彻底停止即时轮询并注销绑定
+  void stopRealtimeSync() {
+    _realtimeTicker?.cancel();
+    _realtimeTicker = null;
+    _syncedUserId = null;
+  }
+
+  /// 加载“最近”会话列表 (仅发过消息的联系人)
+  Future<void> loadConversations(String currentUserId, {bool silent = false}) async {
+    // 优先尝试从本地 SQLite 读取离线秒开缓存
+    if (!silent && _recentConversations.isEmpty && LocalChatDb.instance.isInitialized) {
+      final cached = await LocalChatDb.instance.getRecentConversations(currentUserId);
+      if (cached.isNotEmpty) {
+        _recentConversations = cached;
+        notifyListeners();
+      } else {
+        _isLoadingRecent = true;
+        notifyListeners();
+      }
+    } else if (!silent && _recentConversations.isEmpty) {
+      _isLoadingRecent = true;
+      notifyListeners();
+    }
+
+    try {
+      final list = await _chatRepo.getRecentConversations(currentUserId);
+      // 若当前用户正处于某单聊中，该单聊未读数强制清零防并发误标
+      if (_activePartnerId != null) {
+        final activeIdx = list.indexWhere((c) => c.partner.id == _activePartnerId);
+        if (activeIdx != -1) {
+          list[activeIdx] = list[activeIdx].copyWith(unreadCount: 0);
+        }
+      }
+      _recentConversations = list;
+    } catch (_) {
+      // 离线/弱网降级保障
+      if (LocalChatDb.instance.isInitialized) {
+        final cached = await LocalChatDb.instance.getRecentConversations(currentUserId);
+        if (cached.isNotEmpty) {
+          _recentConversations = cached;
+        }
+      }
+    }
+
+    if (!silent) {
+      _isLoadingRecent = false;
+    }
+    notifyListeners();
+  }
+
+  /// 加载联系人列表
+  Future<void> loadContacts(String currentUserId) async {
+    _isLoadingContacts = true;
+    notifyListeners();
+
+    _contacts = await _chatRepo.getAllContacts(currentUserId);
+
+    _isLoadingContacts = false;
+    notifyListeners();
+  }
+
+  /// 联系人部分专属：通过刷新按钮向后端数据库发起查询
+  Future<void> refreshContactsFromDatabase(String currentUserId) async {
+    _isRefreshingContacts = true;
+    notifyListeners();
+
+    _contacts = await _chatRepo.refreshContactsFromDatabase(currentUserId);
+
+    _isRefreshingContacts = false;
+    notifyListeners();
+  }
+
+  /// 进入与特定联系人的单聊会话 (断网秒开 + 后台静默增量刷新 + 双向会话实时同步)
+  Future<void> enterChat(String currentUserId, String partnerId) async {
+    _activePartnerId = partnerId;
+    _syncedUserId ??= currentUserId;
+
+    // 1. 优先从本地 SQLite 数据库秒开拉取历史消息，实现 0ms 视觉直达
+    if (LocalChatDb.instance.isInitialized) {
+      final cached = await LocalChatDb.instance.getMessages(currentUserId, partnerId);
+      if (cached.isNotEmpty) {
+        _messages = cached;
+        _isLoadingMessages = false;
+        notifyListeners();
+      } else {
+        _isLoadingMessages = true;
+        notifyListeners();
+      }
+    } else {
+      _isLoadingMessages = true;
+      notifyListeners();
+    }
+
+    // 2. 发起网络请求获取最新数据并同步本地数据库
+    try {
+      final latest = await _chatRepo.getMessages(currentUserId, partnerId);
+      _messages = latest;
+    } catch (_) {
+      // 弱网或断网时保持本地离线缓存不变
+    }
+
+    await _chatRepo.markAsRead(currentUserId, partnerId);
+
+    // 局部更新该会话未读计数
+    final index = _recentConversations.indexWhere((c) => c.partner.id == partnerId);
+    if (index != -1) {
+      _recentConversations[index] = _recentConversations[index].copyWith(unreadCount: 0);
+    }
+
+    _isLoadingMessages = false;
+    notifyListeners();
+
+    // 3. 启动会话内的增量实时轮询，保证无需退出页面即可秒级同步收到对方新消息
+    _startActiveChatPolling(currentUserId, partnerId);
+  }
+
+  void _startActiveChatPolling(String currentUserId, String partnerId) {
+    _activeChatTimer?.cancel();
+    _activeChatTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+      if (_activePartnerId != partnerId) return;
+      try {
+        final latest = await _chatRepo.getMessages(currentUserId, partnerId);
+        if (_activePartnerId == partnerId) {
+          bool hasChanges = false;
+          if (latest.length != _messages.length) {
+            hasChanges = true;
+          } else {
+            for (int i = 0; i < latest.length; i++) {
+              if (latest[i].id != _messages[i].id || latest[i].status != _messages[i].status) {
+                hasChanges = true;
+                break;
+              }
+            }
+          }
+          if (hasChanges) {
+            _messages = latest;
+            // 正在单聊中收到新消息，此消息即刻已读，立即向服务端提交已读并清零本地未读
+            _chatRepo.markAsRead(currentUserId, partnerId);
+            final idx = _recentConversations.indexWhere((c) => c.partner.id == partnerId);
+            if (idx != -1) {
+              _recentConversations[idx] = _recentConversations[idx].copyWith(unreadCount: 0);
+            }
+            notifyListeners();
+          }
+        }
+      } catch (_) {}
+    });
+  }
+
+  void leaveChat([String? currentUserId]) {
+    final partnerId = _activePartnerId;
+    _activeChatTimer?.cancel();
+    _activeChatTimer = null;
+    _activePartnerId = null;
+    _messages = [];
+
+    if (partnerId != null) {
+      final index = _recentConversations.indexWhere((c) => c.partner.id == partnerId);
+      if (index != -1) {
+        _recentConversations[index] = _recentConversations[index].copyWith(unreadCount: 0);
+      }
+      if (currentUserId != null) {
+        _chatRepo.markAsRead(currentUserId, partnerId);
+      }
+    }
+  }
+
+  /// 统一调度发送消息（带状态机：发送中 -> 成功 / 失败）
+  Future<bool> _dispatchSendMessage(MessageModel msg, String currentUserId) async {
+    final clientMsgId = msg.clientMsgId;
+    final index = _messages.indexWhere((m) => m.clientMsgId == clientMsgId);
+    if (index != -1) {
+      _messages[index] = msg.copyWith(status: MessageStatus.sending);
+    } else {
+      _messages.add(msg.copyWith(status: MessageStatus.sending));
+    }
+    notifyListeners();
+
+    try {
+      final savedMsg = await _chatRepo.sendMessage(msg);
+      final idx = _messages.indexWhere((m) => m.clientMsgId == clientMsgId);
+      if (idx != -1) {
+        _messages[idx] = savedMsg.copyWith(status: MessageStatus.success);
+      }
+      notifyListeners();
+      await loadConversations(currentUserId, silent: true);
+      return true;
+    } catch (_) {
+      final idx = _messages.indexWhere((m) => m.clientMsgId == clientMsgId);
+      if (idx != -1) {
+        _messages[idx] = _messages[idx].copyWith(status: MessageStatus.failed);
+      }
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// 重新发送失败的消息
+  Future<bool> resendMessage(String clientMsgId) async {
+    final idx = _messages.indexWhere((m) => m.clientMsgId == clientMsgId);
+    if (idx == -1) return false;
+    final msg = _messages[idx];
+    return await _dispatchSendMessage(msg.copyWith(status: MessageStatus.sending), msg.senderId);
+  }
+
+  /// 发送文本消息 (即时更新本端会话与消息列表)
+  Future<void> sendTextMessage({
+    required String currentUserId,
+    required String partnerId,
+    required String text,
+  }) async {
+    if (text.trim().isEmpty) return;
+
+    final newMsg = MessageModel(
+      id: 'msg_${DateTime.now().millisecondsSinceEpoch}',
+      clientMsgId: 'c_${DateTime.now().millisecondsSinceEpoch}',
+      senderId: currentUserId,
+      receiverId: partnerId,
+      content: text.trim(),
+      msgType: MessageType.text,
+      status: MessageStatus.sending,
+      isRead: false,
+      timestamp: DateTime.now(),
+    );
+
+    await _dispatchSendMessage(newMsg, currentUserId);
+  }
+
+  /// 发送图片消息
+  Future<void> sendImageMessage({
+    required String currentUserId,
+    required String partnerId,
+    required String imageUrl,
+  }) async {
+    final newMsg = MessageModel(
+      id: 'msg_${DateTime.now().millisecondsSinceEpoch}',
+      clientMsgId: 'c_${DateTime.now().millisecondsSinceEpoch}',
+      senderId: currentUserId,
+      receiverId: partnerId,
+      content: imageUrl,
+      msgType: MessageType.image,
+      status: MessageStatus.sending,
+      isRead: false,
+      timestamp: DateTime.now(),
+    );
+
+    await _dispatchSendMessage(newMsg, currentUserId);
+  }
+
+  /// 上传聊天多媒体文件
+  Future<Map<String, dynamic>> uploadFile(String filePath, {String? customFileName}) {
+    return _chatRepo.uploadFile(filePath, customFileName: customFileName);
+  }
+
+  /// 发送文件消息
+  Future<void> sendFileMessage({
+    required String currentUserId,
+    required String partnerId,
+    required String fileUrl,
+    required String fileName,
+    required int fileSize,
+  }) async {
+    final newMsg = MessageModel(
+      id: 'msg_${DateTime.now().millisecondsSinceEpoch}',
+      clientMsgId: 'c_${DateTime.now().millisecondsSinceEpoch}',
+      senderId: currentUserId,
+      receiverId: partnerId,
+      content: fileUrl,
+      msgType: MessageType.file,
+      fileName: fileName,
+      fileSize: fileSize,
+      status: MessageStatus.sending,
+      isRead: false,
+      timestamp: DateTime.now(),
+    );
+
+    await _dispatchSendMessage(newMsg, currentUserId);
+  }
+}

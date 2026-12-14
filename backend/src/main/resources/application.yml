@@ -1,0 +1,40 @@
+server:
+  port: 8088
+  servlet:
+    context-path: /
+    encoding:
+      charset: UTF-8
+      force: true
+      enabled: true
+
+spring:
+  application:
+    name: icephone-server
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:mysql}
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+      settings:
+        web-allow-others: true
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    db-config:
+      id-type: assign_uuid
+
+jwt:
+  secret: ${JWT_SECRET:dev-only-local-jwt-secret-change-in-production}
+  access-token-expire-seconds: 1800
+  refresh-token-expire-seconds: 1209600
+  expire-seconds: 1800
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs

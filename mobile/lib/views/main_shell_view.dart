@@ -1,0 +1,152 @@
+import 'package:flutter/material.dart';
+import 'package:icephone_mobile/viewmodels/chat_viewmodel.dart';
+import 'package:icephone_mobile/views/chat/conversation_list_view.dart';
+import 'package:icephone_mobile/views/common/app_background.dart';
+import 'package:icephone_mobile/views/feed/feed_list_view.dart';
+import 'package:icephone_mobile/views/profile/profile_view.dart';
+import 'package:icephone_mobile/views/stats/stats_dashboard_view.dart';
+import 'package:provider/provider.dart';
+
+import 'package:icephone_mobile/views/common/floating_glass_nav_bar.dart';
+
+class MainShellView extends StatefulWidget {
+  const MainShellView({super.key});
+
+  @override
+  State<MainShellView> createState() => _MainShellViewState();
+}
+
+class _MainShellViewState extends State<MainShellView> {
+  int _currentIndex = 0;
+  int _previousIndex = 0;
+
+  final List<Widget> _pages = const [
+    ConversationListView(),
+    FeedListView(),
+    StatsDashboardView(),
+    ProfileView(),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final chatVm = context.watch<ChatViewModel>();
+    final unreadCount = chatVm.totalUnreadCount;
+
+    return AppBackground(
+      opacity: 0.12,
+      scaleFactor: 0.50,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            // 1. 仅在目标页与当前页之间执行丝滑平移动画，绝不穿透中间页面
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 260),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, animation) {
+                final isCurrentChild =
+                    (child.key as ValueKey<int>).value == _currentIndex;
+                final isForward = _currentIndex >= _previousIndex;
+                final inBegin = isForward
+                    ? const Offset(1.0, 0.0)
+                    : const Offset(-1.0, 0.0);
+                final outEnd = isForward
+                    ? const Offset(-1.0, 0.0)
+                    : const Offset(1.0, 0.0);
+
+                final tween = isCurrentChild
+                    ? Tween<Offset>(begin: inBegin, end: Offset.zero)
+                    : Tween<Offset>(begin: outEnd, end: Offset.zero);
+
+                return SlideTransition(
+                  position: animation.drive(tween),
+                  child: child,
+                );
+              },
+              layoutBuilder: (currentChild, previousChildren) {
+                return Stack(
+                  fit: StackFit.expand,
+                  children: <Widget>[
+                    ...previousChildren,
+                    ?currentChild,
+                  ],
+                );
+              },
+              child: KeyedSubtree(
+                key: ValueKey<int>(_currentIndex),
+                child: _pages[_currentIndex],
+              ),
+            ),
+
+            // 2. 悬浮于页面之上的纯透明高斯模糊毛玻璃底部导航栏（底层无任何遮罩，页面内容可直接穿透）
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: FloatingGlassNavBar(
+                currentIndex: _currentIndex,
+                onTap: (index) {
+                  if (_currentIndex != index) {
+                    setState(() {
+                      _previousIndex = _currentIndex;
+                      _currentIndex = index;
+                    });
+                  }
+                },
+                items: [
+                  FloatingGlassNavItem(
+                    icon: Icons.chat_bubble_outline_rounded,
+                    activeIcon: Icons.chat_bubble_rounded,
+                    label: '消息',
+                    badge: unreadCount > 0
+                        ? Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.error,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            constraints: const BoxConstraints(
+                              minWidth: 14,
+                              minHeight: 14,
+                            ),
+                            child: Text(
+                              unreadCount > 99 ? '99+' : '$unreadCount',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          )
+                        : null,
+                  ),
+                  const FloatingGlassNavItem(
+                    icon: Icons.article_outlined,
+                    activeIcon: Icons.article_rounded,
+                    label: '动态',
+                  ),
+                  const FloatingGlassNavItem(
+                    icon: Icons.insights_rounded,
+                    activeIcon: Icons.insights_rounded,
+                    label: '数据看板',
+                    // 彻底移除数据看板右上角小蓝点
+                    badge: null,
+                  ),
+                  const FloatingGlassNavItem(
+                    icon: Icons.person_outline_rounded,
+                    activeIcon: Icons.person_rounded,
+                    label: '我的',
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

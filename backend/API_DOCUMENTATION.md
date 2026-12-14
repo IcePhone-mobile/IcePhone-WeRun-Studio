@@ -1,0 +1,949 @@
+# IcePhone / WeRun Studio 后端服务接口文档
+
+> **版本**：v1.2.0 (阶段一与阶段二全面交付)  
+> **服务协议**：HTTP/1.1 & WebSocket (RFC 6455)  
+> **基础请求地址**：`http://localhost:8088`  
+> **WebSocket 网关地址**：`ws://localhost:8088/ws/chat`  
+> **Swagger UI 交互式文档**：[http://localhost:8088/swagger-ui.html](http://localhost:8088/swagger-ui.html)  
+> **OpenAPI v3 JSON**：[http://localhost:8088/v3/api-docs](http://localhost:8088/v3/api-docs)
+
+---
+
+## 目录
+- [一、 全局接口规范与接入说明](#一-全局接口规范与接入说明)
+  - [1.1 统一响应结构](#11-统一响应结构)
+  - [1.2 业务状态码定义](#12-业务状态码定义)
+  - [1.3 身份鉴权机制 (JWT)](#13-身份鉴权机制-jwt)
+  - [1.4 组织部门与角色约束规则](#14-组织部门与角色约束规则)
+  - [1.5 预置系统演示账号](#15-预置系统演示账号)
+- [二、 身份认证模块 (`/api/auth`)](#二-身份认证模块-apiauth)
+  - [2.1 手机号与密码登录](#21-手机号与密码登录)
+  - [2.2 新成员注册](#22-新成员注册)
+- [三、 用户与通讯录模块 (`/api/user`)](#三-用户与通讯录模块-apiuser)
+  - [3.1 获取当前登录用户资料](#31-获取当前登录用户资料)
+  - [3.2 更新当前登录用户资料](#32-更新当前登录用户资料)
+  - [3.3 获取组织全体通讯录列表](#33-获取组织全体通讯录列表)
+  - [3.4 根据 ID 查询指定成员资料](#34-根据-id-查询指定成员资料)
+- [四、 即时通讯单聊模块 (`/api/chat`)](#四-即时通讯单聊模块-apichat)
+  - [4.1 获取当前用户的最近会话列表](#41-获取当前用户的最近会话列表)
+  - [4.2 分页拉取与指定联系人的历史聊天记录](#42-分页拉取与指定联系人的历史聊天记录)
+  - [4.3 发送单聊消息 (HTTP 方式)](#43-发送单聊消息-http-方式)
+  - [4.4 标记与指定联系人的消息为已读](#44-标记与指定联系人的消息为已读)
+  - [4.5 获取当前用户的未读消息总数](#45-获取当前用户的未读消息总数)
+  - [4.6 上传聊天图片或文件附件](#46-上传聊天图片或文件附件)
+- [五、 WebSocket 实时网关协议 (`/ws/chat`)](#五-websocket-实时网关协议-wschat)
+  - [5.1 握手连接与鉴权](#51-握手连接与鉴权)
+  - [5.2 心跳保活信令 (PING / PONG)](#52-心跳保活信令-ping--pong)
+  - [5.3 单聊发送信令与 ACK 回执 (SEND / ACK)](#53-单聊发送信令与-ack-回执-send--ack)
+  - [5.4 实时新消息推达 (MESSAGE)](#54-实时新消息推达-message)
+  - [5.5 已读反馈与回执 (READ / READ_RECEIPT)](#55-已读反馈与回执-read--read_receipt)
+  - [5.6 错误通知信令 (ERROR)](#56-错误通知信令-error)
+- [六、 组织动态社区模块 (`/api/feed`)](#六-组织动态社区模块-apifeed)
+  - [6.1 分页获取动态列表 (广场流 / 成员专属动态流)](#61-分页获取动态列表-广场流--成员专属动态流)
+  - [6.2 获取指定动态详情](#62-获取指定动态详情)
+  - [6.3 发布组织动态 (图文)](#63-发布组织动态-图文)
+  - [6.4 点赞 / 取消点赞 (原子切换)](#64-点赞--取消点赞-原子切换)
+  - [6.5 对动态发表评论 (支持多级评论)](#65-对动态发表评论-支持多级评论)
+  - [6.6 获取指定动态的评论列表](#66-获取指定动态的评论列表)
+  - [6.7 删除动态 (教师端专属权限)](#67-删除动态-教师端专属权限)
+- [七、 教师端数据看板模块 (`/api/stats`)](#七-教师端数据看板模块-apistats)
+  - [7.1 获取学生月度发帖排行榜与互动明细](#71-获取学生月度发帖排行榜与互动明细)
+  - [7.2 获取数据看板宏观总览指标](#72-获取数据看板宏观总览指标)
+  - [7.3 穿透查看指定学生在某月发布的全部动态详情](#73-穿透查看指定学生在某月发布的全部动态详情)
+  - [7.4 导出月度学生发帖统计 CSV 报表](#74-导出月度学生发帖统计-csv-报表)
+- [八、 常用调试脚本与用例](#八-常用调试脚本与用例)
+
+---
+
+## 一、 全局接口规范与接入说明
+
+### 1.1 统一响应结构
+所有 HTTP REST 接口均返回标准的 JSON 结构：
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": { ... },
+  "timestamp": 1729220000000
+}
+```
+
+### 1.2 业务状态码定义
+| 状态码 (`code`) | 含义与触发场景 |
+| :--- | :--- |
+| `200` | **成功**：业务逻辑执行成功 |
+| `400` | **参数错误**：字段缺失、格式不符合校验规则（手机号非法、密码长度不够等） |
+| `401` | **未授权**：未提供 Token、Token 已过期或签名非法 |
+| `403` | **无权限**：角色权限受限（如学生尝试访问教师管理操作） |
+| `404` | **未找到**：目标用户、会话或资源不存在 |
+| `500` | **系统业务错误**：服务器内部异常或数据库操作失败 |
+
+### 1.3 身份鉴权机制 (JWT)
+除白名单接口（登录 `/api/auth/login`、注册 `/api/auth/register`、静态附件 `/uploads/**`、API文档）外，所有 HTTP 请求均须在请求头中携带 Bearer Token：
+```http
+Authorization: Bearer <您的JWT_Token>
+```
+
+### 1.4 组织部门与角色约束规则
+系统强制约束成员组织分类，不可随意填写：
+- **角色 (`role`)**：
+  - `STUDENT`：学生
+  - `TEACHER`：教师
+- **学生组织架构规则**：
+  - `organization`（一级组织）：必须为 `WeRun` 或 `IcePhone`；
+  - `subDepartment`（二级方向）：
+    - 若一级组织为 `WeRun`，二级方向必须为 `前端` 或 `后端`；
+    - 若一级组织为 `IcePhone`，二级方向必须为 `移动端` 或 `小程序端`。
+- **教师分类规则**：
+  - `organization` 固定为 `null`；
+  - `subDepartment` 固定为 `教师`。
+
+### 1.5 预置系统演示账号
+初始密码统一为：**`123456`**
+
+| 姓名 | 手机号 (登录账号) | 身份角色 | 一级组织 | 二级技术方向 | 学号/工号 | 头像末字 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **李云泽** | `13800000001` | 学生 (`STUDENT`) | `WeRun` | `前端` | 20230101 | 泽 (浅蓝底) |
+| **苏晓月** | `13800000002` | 学生 (`STUDENT`) | `WeRun` | `后端` | 20230102 | 月 (浅红底) |
+| **陈皓宇** | `13800000003` | 学生 (`STUDENT`) | `IcePhone` | `移动端` | 20230205 | 宇 (浅蓝底) |
+| **林嘉怡** | `13800000004` | 学生 (`STUDENT`) | `IcePhone` | `小程序端` | 20230312 | 怡 (浅红底) |
+| **周明辉** | `13900000001` | 教师 (`TEACHER`) | - | `教师` | T10086 | 辉 (浅蓝底) |
+| **王振** | `13900000002` | 教师 (`TEACHER`) | - | `教师` | T10087 | 振 (浅蓝底) |
+
+---
+
+## 二、 身份认证模块 (`/api/auth`)
+
+### 2.1 手机号与密码登录
+- **路径**：`POST /api/auth/login`
+- **鉴权要求**：无需 Token（公开接口）
+- **请求头**：`Content-Type: application/json`
+- **请求体 (Request Body)**：
+```json
+{
+  "phone": "13800000001",
+  "password": "password123"
+}
+```
+- **参数说明**：
+  - `phone` (String, 必填)：11 位有效手机号码
+  - `password` (String, 必填)：登录密码
+- **响应体示例 (200 OK)**：
+```json
+{
+  "code": 200,
+  "message": "登录成功",
+  "data": {
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "user": {
+      "id": "u_student_1",
+      "phone": "13800000001",
+      "name": "李云泽",
+      "gender": 1,
+      "role": "STUDENT",
+      "organization": "WeRun",
+      "subDepartment": "前端",
+      "studentOrTeacherId": "20230101",
+      "email": "liyunze@hit.edu.cn",
+      "bio": "WeRun Studio 前端负责人 | 沉迷 Flutter 架构设计",
+      "createTime": "2026-10-13T17:15:00",
+      "avatarChar": "泽"
+    }
+  },
+  "timestamp": 1729220000000
+}
+```
+
+---
+
+### 2.2 新成员注册
+- **路径**：`POST /api/auth/register`
+- **鉴权要求**：无需 Token（公开接口）
+- **请求头**：`Content-Type: application/json`
+- **请求体 (Request Body)**：
+```json
+{
+  "phone": "13711112222",
+  "password": "password123",
+  "name": "张小东",
+  "gender": 1,
+  "role": "STUDENT",
+  "organization": "WeRun",
+  "subDepartment": "前端",
+  "studentOrTeacherId": "20230999",
+  "email": "zhangxd@hit.edu.cn",
+  "bio": "热爱开源与极客探索"
+}
+```
+- **参数说明**：
+  - `phone` (String, 必填)：11位手机号（唯一索引，已注册会拦截）
+  - `password` (String, 必填)：长度 6~32 位
+  - `name` (String, 必填)：真实姓名，长度 2~20 字
+  - `gender` (Integer, 必填)：`1`=男（浅蓝头像底），`2`=女（浅红头像底）
+  - `role` (String, 必填)：`STUDENT` 或 `TEACHER`
+  - `organization` (String, 学生必填)：`WeRun` 或 `IcePhone`（教师为 `null`）
+  - `subDepartment` (String, 必填)：`前端` / `后端` / `移动端` / `小程序端` / `教师`
+  - `studentOrTeacherId` (String, 选填)：学号或工号
+  - `email` (String, 选填)：有效邮箱格式
+  - `bio` (String, 选填)：个人简介
+- **响应体示例 (200 OK)**：
+  返回已注册用户的完整资料与生成的 JWT Token（直接登录闭环）。
+
+---
+
+## 三、 用户与通讯录模块 (`/api/user`)
+
+### 3.1 获取当前登录用户资料
+- **路径**：`GET /api/user/me`
+- **鉴权要求**：需要 Token (`Authorization: Bearer <Token>`)
+- **响应体示例 (200 OK)**：
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": {
+    "id": "u_student_1",
+    "phone": "13800000001",
+    "name": "李云泽",
+    "gender": 1,
+    "role": "STUDENT",
+    "organization": "WeRun",
+    "subDepartment": "前端",
+    "studentOrTeacherId": "20230101",
+    "email": "liyunze@hit.edu.cn",
+    "bio": "WeRun Studio 前端负责人 | 沉迷 Flutter 架构设计",
+    "createTime": "2026-10-13T17:15:00",
+    "avatarChar": "泽"
+  },
+  "timestamp": 1729220000000
+}
+```
+
+---
+
+### 3.2 更新当前登录用户资料
+- **路径**：`PUT /api/user/profile`
+- **鉴权要求**：需要 Token
+- **请求体 (Request Body)**：
+```json
+{
+  "name": "李云泽 (新)",
+  "bio": "全栈技术探索中",
+  "email": "yunze_new@hit.edu.cn",
+  "phone": "13800000001",
+  "organization": "WeRun",
+  "subDepartment": "前端"
+}
+```
+- **参数说明**：
+  - 传入的非空字段将被更新；可用于更改姓名、个性签名、邮箱、部门归属或更换手机号。
+- **响应体示例 (200 OK)**：返回更新后的最新 `UserDTO`。
+
+---
+
+### 3.3 获取组织全体通讯录列表
+- **路径**：`GET /api/user/contacts`
+- **鉴权要求**：需要 Token
+- **功能说明**：返回所有成员列表，后端已按【指导教师置顶 -> WeRun (前端/后端) -> IcePhone (移动端/小程序端)】排序，前端可直接分组展示。
+- **响应体示例 (200 OK)**：
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": [
+    {
+      "id": "u_teacher_1",
+      "name": "周明辉",
+      "role": "TEACHER",
+      "organization": null,
+      "subDepartment": "教师",
+      "avatarChar": "辉",
+      "phone": "13900000001",
+      "email": "zhoumh@hit.edu.cn"
+    },
+    {
+      "id": "u_student_1",
+      "name": "李云泽",
+      "role": "STUDENT",
+      "organization": "WeRun",
+      "subDepartment": "前端",
+      "avatarChar": "泽"
+    }
+  ],
+  "timestamp": 1729220000000
+}
+```
+
+---
+
+### 3.4 根据 ID 查询指定成员资料
+- **路径**：`GET /api/user/{id}`
+- **鉴权要求**：需要 Token
+- **路径参数**：`id` (String, 必填) - 用户主键 ID，如 `u_student_2`
+- **响应体示例 (200 OK)**：返回该成员的公开资料。
+
+---
+
+## 四、 即时通讯单聊模块 (`/api/chat`)
+
+### 4.1 获取当前用户的最近会话列表
+- **路径**：`GET /api/chat/conversations`
+- **鉴权要求**：需要 Token
+- **功能说明**：对应移动端消息页的“最近”分栏。返回与当前用户发生过消息往来的联系人列表，按最新消息时间倒序排列。
+- **响应体示例 (200 OK)**：
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": [
+    {
+      "id": "conv_u_student_1_u_teacher_1",
+      "partner": {
+        "id": "u_teacher_1",
+        "name": "周明辉",
+        "gender": 1,
+        "role": "TEACHER",
+        "subDepartment": "教师",
+        "avatarChar": "辉"
+      },
+      "lastMessage": {
+        "id": "msg_4",
+        "clientMsgId": "c_4",
+        "senderId": "u_teacher_1",
+        "receiverId": "u_student_1",
+        "content": "收到，数据看板里的系部分类也需要同步更新为 WeRun 与 IcePhone 体系。",
+        "msgType": "TEXT",
+        "isRead": false,
+        "timestamp": "2026-10-13T17:55:00"
+      },
+      "unreadCount": 1,
+      "updatedAt": "2026-10-13T17:55:00"
+    }
+  ],
+  "timestamp": 1729220000000
+}
+```
+
+---
+
+### 4.2 分页拉取与指定联系人的历史聊天记录
+- **路径**：`GET /api/chat/messages/{peerUserId}`
+- **鉴权要求**：需要 Token
+- **路径参数**：`peerUserId` (String, 必填) - 聊天对象用户 ID
+- **查询参数 (Query Params)**：
+  - `page` (Integer, 选填, 默认 1) - 页码
+  - `size` (Integer, 选填, 默认 50) - 每页条数
+- **响应体示例 (200 OK)**：
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": [
+    {
+      "id": "msg_1",
+      "clientMsgId": "c_1",
+      "senderId": "u_student_1",
+      "receiverId": "u_teacher_1",
+      "content": "周老师您好，移动端 MVVM 架构方案已经升级完成，支持实时消息流与分类联系人。",
+      "msgType": "TEXT",
+      "fileName": null,
+      "fileSize": null,
+      "isRead": true,
+      "timestamp": "2026-10-13T17:15:00"
+    },
+    {
+      "id": "msg_3",
+      "clientMsgId": "c_3",
+      "senderId": "u_student_1",
+      "receiverId": "u_teacher_1",
+      "content": "/uploads/IcePhone架构演进与需求规范.pdf",
+      "msgType": "FILE",
+      "fileName": "IcePhone架构演进与需求规范.pdf",
+      "fileSize": 2450000,
+      "isRead": true,
+      "timestamp": "2026-10-13T17:40:00"
+    }
+  ],
+  "timestamp": 1729220000000
+}
+```
+
+---
+
+### 4.3 发送单聊消息 (HTTP 方式)
+- **路径**：`POST /api/chat/send`
+- **鉴权要求**：需要 Token
+- **说明**：HTTP 方式发送消息，适合降级或不支持长连接的客户端。若对端在线，服务端仍会通过 WebSocket 实时推达对端。
+- **请求体 (Request Body)**：
+```json
+{
+  "clientMsgId": "c_local_timestamp_uuid",
+  "receiverId": "u_teacher_1",
+  "content": "老师好，这是最新架构文档。",
+  "msgType": "TEXT",
+  "fileName": null,
+  "fileSize": null
+}
+```
+- **参数说明**：
+  - `clientMsgId` (String, 必填)：客户端生成的唯一防重 ID，重复提交将被幂等拦截
+  - `receiverId` (String, 必填)：接收方用户 ID
+  - `content` (String, 必填)：文本正文；图片或文件时为访问 URL
+  - `msgType` (String, 选填, 默认 `TEXT`)：`TEXT`、`IMAGE`、`FILE`
+  - `fileName` (String, 选填)：文件原始名称（FILE 类型）
+  - `fileSize` (Long, 选填)：文件字节大小
+- **响应体示例 (200 OK)**：返回持久化后的 `MessageDTO`。
+
+---
+
+### 4.4 标记与指定联系人的消息为已读
+- **路径**：`POST /api/chat/read/{peerUserId}`
+- **鉴权要求**：需要 Token
+- **路径参数**：`peerUserId` (String, 必填) - 聊天对象用户 ID
+- **业务行为**：
+  1. 将该联系人发给当前用户的所有未读消息置为 `is_read = 1`；
+  2. 将与该联系人的会话 `unreadCount` 清零；
+  3. 若该联系人当前在线，向其推达 `READ_RECEIPT` 已读通知。
+- **响应体示例 (200 OK)**：
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": null,
+  "timestamp": 1729220000000
+}
+```
+
+---
+
+### 4.5 获取当前用户的未读消息总数
+- **路径**：`GET /api/chat/unread`
+- **鉴权要求**：需要 Token
+- **响应体示例 (200 OK)**：
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": 3,
+  "timestamp": 1729220000000
+}
+```
+
+---
+
+### 4.6 上传聊天图片或文件附件
+- **路径**：`POST /api/chat/upload`
+- **鉴权要求**：需要 Token
+- **请求格式**：`multipart/form-data`
+- **请求参数**：
+  - `file` (File, 必填)：要上传的图片 (`.png`, `.jpg`) 或附件 (`.pdf`, `.docx` 等)
+- **响应体示例 (200 OK)**：
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": {
+    "url": "/uploads/a1b2c3d4e5f6...png",
+    "fileName": "demo_screenshot.png",
+    "fileSize": 1048576
+  },
+  "timestamp": 1729220000000
+}
+```
+> **静态资源访问**：上传成功后，可通过 `http://localhost:8088/uploads/xxx` 直接在浏览器或移动端展示与下载。
+
+---
+
+## 五、 WebSocket 实时网关协议 (`/ws/chat`)
+
+### 5.1 握手连接与鉴权
+客户端建立 WebSocket 长连接时，通过 URL Query 参数传递 JWT Token：
+```text
+ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+```
+- 服务端 `JwtHandshakeInterceptor` 在握手阶段解析 Token：
+  - 校验成功：绑定 `userId` 至会话并完成握手连接；
+  - 校验失败/无 Token：拒绝握手，返回 HTTP 401 Unauthorized。
+
+---
+
+### 5.2 心跳保活信令 (PING / PONG)
+用于保活长连接，防止中间路由或代理自动断开。
+- **客户端上行 (PING)**：
+```json
+{
+  "action": "PING"
+}
+```
+- **服务端响应 (PONG)**：
+```json
+{
+  "event": "PONG",
+  "timestamp": "2026-10-18T11:00:00.123"
+}
+```
+
+---
+
+### 5.3 单聊发送信令与 ACK 回执 (SEND / ACK)
+- **客户端上行发送消息 (SEND)**：
+```json
+{
+  "action": "SEND",
+  "clientMsgId": "c_20261018_1001",
+  "receiverId": "u_teacher_1",
+  "content": "周老师您好，移动端与后端已通过 WebSocket 联调成功！",
+  "msgType": "TEXT",
+  "fileName": null,
+  "fileSize": null
+}
+```
+- **服务端下行确认回执 (ACK)**：
+  服务端完成入库和会话维护后，立即向发送方当前连接回复确认，包含服务端生成的主键 `id`：
+```json
+{
+  "event": "ACK",
+  "clientMsgId": "c_20261018_1001",
+  "id": "m_a1b2c3d4e5f6...",
+  "status": "SUCCESS",
+  "timestamp": "2026-10-18T11:00:05.456"
+}
+```
+
+---
+
+### 5.4 实时新消息推达 (MESSAGE)
+当用户 A 向用户 B 发送消息，且用户 B 当前在线时，网关将主动推送此事件至用户 B 的连接：
+- **服务端下行推达 (MESSAGE)**：
+```json
+{
+  "event": "MESSAGE",
+  "id": "m_a1b2c3d4e5f6...",
+  "clientMsgId": "c_20261018_1001",
+  "receiverId": "u_teacher_1",
+  "content": "周老师您好，移动端与后端已通过 WebSocket 联调成功！",
+  "msgType": "TEXT",
+  "fileName": null,
+  "fileSize": null,
+  "timestamp": "2026-10-18T11:00:05.456",
+  "data": {
+    "id": "m_a1b2c3d4e5f6...",
+    "clientMsgId": "c_20261018_1001",
+    "senderId": "u_student_1",
+    "receiverId": "u_teacher_1",
+    "content": "周老师您好，移动端与后端已通过 WebSocket 联调成功！",
+    "msgType": "TEXT",
+    "isRead": false,
+    "timestamp": "2026-10-18T11:00:05.456"
+  }
+}
+```
+
+---
+
+### 5.5 已读反馈与回执 (READ / READ_RECEIPT)
+当客户端打开聊天界面，可通过 WebSocket 信令标记已读：
+- **客户端上行标已读 (READ)**：
+```json
+{
+  "action": "READ",
+  "peerId": "u_teacher_1"
+}
+```
+- **对端接收已读回执 (READ_RECEIPT)**：
+  若聊天对端在线，将收到已读通知，用于更新聊天界面双对勾/已读状态：
+```json
+{
+  "event": "READ_RECEIPT",
+  "peerId": "u_student_1",
+  "timestamp": "2026-10-18T11:01:00.000"
+}
+```
+
+---
+
+### 5.6 错误通知信令 (ERROR)
+当客户端上行非法信令、缺失参数或目标接收方不存在时返回：
+```json
+{
+  "event": "ERROR",
+  "message": "接收方用户不存在",
+  "timestamp": "2026-10-18T11:02:00.000"
+}
+```
+
+---
+
+## 六、 组织动态社区模块 (`/api/feed`)
+
+本模块提供类似微博/动态广场的校园组织技术动态与生活分享能力，支持图文发布、点赞防重计数、多级评论，以及教师对违规动态的删除管理。
+
+### 6.1 分页获取动态列表 (广场流 / 成员专属动态流)
+- **请求方式**：`GET`
+- **请求路径**：`/api/feed/posts`
+- **安全要求**：需要 Bearer Token (用于判断当前用户的 `isLiked` 状态)
+- **查询参数**：
+  | 参数名 | 类型 | 必填 | 默认值 | 说明 |
+  | :--- | :--- | :--- | :--- | :--- |
+  | `page` | `int` | 否 | 1 | 页码，从 1 开始 |
+  | `size` | `int` | 否 | 20 | 每页条数 (建议 10~50) |
+  | `authorId` | `string` | 否 | 无 | 按指定作者筛选 (用于穿透查看某位学生所发全部动态) |
+- **响应示例**：
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": {
+    "records": [
+      {
+        "id": "post_1",
+        "authorId": "u_student_1",
+        "authorName": "李云泽",
+        "authorGender": 1,
+        "authorRole": "STUDENT",
+        "department": "WeRun · 前端",
+        "content": "【WeRun Studio 进展】全新登录注册与即时通讯模块上线，严格遵守头像规范与双栏联系人架构！🚀",
+        "images": [
+          "https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=600&q=80",
+          "https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=600&q=80"
+        ],
+        "likeCount": 16,
+        "isLiked": true,
+        "commentCount": 2,
+        "createdAt": "2026-10-18T14:00:00"
+      }
+    ],
+    "total": 4,
+    "size": 20,
+    "current": 1,
+    "pages": 1
+  },
+  "timestamp": 1729240000000
+}
+```
+
+---
+
+### 6.2 获取指定动态详情
+- **请求方式**：`GET`
+- **请求路径**：`/api/feed/posts/{id}`
+- **安全要求**：需要 Bearer Token
+- **响应示例**：
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": {
+    "id": "post_1",
+    "authorId": "u_student_1",
+    "authorName": "李云泽",
+    "authorGender": 1,
+    "authorRole": "STUDENT",
+    "department": "WeRun · 前端",
+    "content": "【WeRun Studio 进展】全新登录注册与即时通讯模块上线，严格遵守头像规范与双栏联系人架构！🚀",
+    "images": [
+      "https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=600&q=80"
+    ],
+    "likeCount": 16,
+    "isLiked": true,
+    "commentCount": 2,
+    "createdAt": "2026-10-18T14:00:00"
+  },
+  "timestamp": 1729240000000
+}
+```
+
+---
+
+### 6.3 发布组织动态 (图文)
+- **请求方式**：`POST`
+- **请求路径**：`/api/feed/posts`
+- **安全要求**：需要 Bearer Token
+- **请求体格式**：`application/json`
+```json
+{
+  "content": "【IcePhone 移动端】Flutter 架构重构阶段性验收完毕，毛玻璃导航与平滑切页已全面适配！",
+  "images": [
+    "https://example.com/uploads/20261018/shot1.png"
+  ]
+}
+```
+- **响应示例**：
+```json
+{
+  "code": 200,
+  "message": "动态发布成功",
+  "data": {
+    "id": "e0d37e28-2615-4fa4-969c-dcb9947844eb",
+    "authorId": "u_student_1",
+    "authorName": "李云泽",
+    "authorGender": 1,
+    "authorRole": "STUDENT",
+    "department": "WeRun · 前端",
+    "content": "【IcePhone 移动端】Flutter 架构重构阶段性验收完毕，毛玻璃导航与平滑切页已全面适配！",
+    "images": [
+      "https://example.com/uploads/20261018/shot1.png"
+    ],
+    "likeCount": 0,
+    "isLiked": false,
+    "commentCount": 0,
+    "createdAt": "2026-10-18T16:30:00"
+  },
+  "timestamp": 1729240000000
+}
+```
+
+---
+
+### 6.4 点赞 / 取消点赞 (原子切换)
+- **请求方式**：`POST`
+- **请求路径**：`/api/feed/posts/{id}/like`
+- **安全要求**：需要 Bearer Token
+- **说明**：单次调用自动判断当前用户是否有点赞记录。若未点赞则新增并原子累加 `likeCount`；若已点赞则删除记录并原子递减 `likeCount`。数据库采用唯一索引防止并发重复点赞。
+- **响应示例**：
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": {
+    "isLiked": true,
+    "likeCount": 17
+  },
+  "timestamp": 1729240000000
+}
+```
+
+---
+
+### 6.5 对动态发表评论 (支持多级评论)
+- **请求方式**：`POST`
+- **请求路径**：`/api/feed/posts/{id}/comments`
+- **安全要求**：需要 Bearer Token
+- **请求体格式**：`application/json`
+```json
+{
+  "content": "架构分层很清晰，继续保持！",
+  "parentId": null
+}
+```
+- **响应示例**：
+```json
+{
+  "code": 200,
+  "message": "评论发表成功",
+  "data": {
+    "id": "cmt_9b8a7c6d5e...",
+    "postId": "post_1",
+    "userId": "u_teacher_1",
+    "userName": "周明辉",
+    "userGender": 1,
+    "userRole": "教师",
+    "content": "架构分层很清晰，继续保持！",
+    "parentId": null,
+    "createdAt": "2026-10-18T16:32:00"
+  },
+  "timestamp": 1729240000000
+}
+```
+
+---
+
+### 6.6 获取指定动态的评论列表
+- **请求方式**：`GET`
+- **请求路径**：`/api/feed/posts/{id}/comments`
+- **安全要求**：需要 Bearer Token
+- **响应示例**：
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": [
+    {
+      "id": "cmt_1",
+      "postId": "post_1",
+      "userId": "u_teacher_1",
+      "userName": "周明辉",
+      "userGender": 1,
+      "userRole": "教师",
+      "content": "架构解耦清晰，没有冗余的花哨动画，符合学术组织质感，继续保持！",
+      "parentId": null,
+      "createdAt": "2026-10-18T14:20:00"
+    },
+    {
+      "id": "cmt_2",
+      "postId": "post_1",
+      "userId": "u_student_2",
+      "userName": "苏晓月",
+      "userGender": 2,
+      "userRole": "学生",
+      "content": "界面很清爽，即时通讯模块反应灵敏！",
+      "parentId": null,
+      "createdAt": "2026-10-18T14:40:00"
+    }
+  ],
+  "timestamp": 1729240000000
+}
+```
+
+---
+
+### 6.7 删除动态 (教师端专属权限)
+- **请求方式**：`DELETE`
+- **请求路径**：`/api/feed/posts/{id}`
+- **安全要求**：需要 Bearer Token (必须具备 `TEACHER` 角色)
+- **权限拦截说明**：若学生角色调用此接口，服务端直接拦截并返回 `403 Forbidden` (`{"code": 403, "message": "仅教师具备删除动态权限"}`)。
+- **事务行为**：教师删除动态时，后台采用 `@Transactional` 事务级联物理清除关联的全部动态评论与点赞明细。
+- **响应示例**：
+```json
+{
+  "code": 200,
+  "message": "动态删除成功",
+  "data": null,
+  "timestamp": 1729240000000
+}
+```
+
+---
+
+## 七、 教师端数据看板模块 (`/api/stats`)
+
+本模块为教师端专属大盘，支持多维度汇总各系部/技术方向学生的发帖活跃度、互动获赞获评统计，支持排行榜展示、穿透查看学生发帖详情，以及报表导出。
+
+> ⚠️ **权限说明**：全系接口严格要求当前登录用户角色为 `TEACHER`。若学生角色尝试访问，统一返回 `403 Forbidden` (`{"code": 403, "message": "仅教师具备访问数据看板的权限"}`)。
+
+### 7.1 获取学生月度发帖排行榜与互动明细
+- **请求方式**：`GET`
+- **请求路径**：`/api/stats/monthly`
+- **安全要求**：需要 Bearer Token (仅教师角色)
+- **查询参数**：
+  | 参数名 | 类型 | 必填 | 默认值 | 说明 |
+  | :--- | :--- | :--- | :--- | :--- |
+  | `month` | `string` | 否 | 当前月份 (如 `2026-10`) | 统计月份，格式为 `YYYY-MM` |
+  | `department` | `string` | 否 | 全部部门 | 部门筛选，如 `WeRun · 前端`、`IcePhone · 移动端` 或 `全部部门` |
+- **响应示例**：
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": [
+    {
+      "userId": "u_student_1",
+      "userName": "李云泽",
+      "gender": 1,
+      "department": "WeRun · 前端",
+      "studentNo": "20230101",
+      "month": "2026-10",
+      "postCount": 12,
+      "likeReceivedCount": 148,
+      "commentReceivedCount": 42,
+      "lastPostTime": "2026-10-18T14:00:00"
+    },
+    {
+      "userId": "u_student_2",
+      "userName": "苏晓月",
+      "gender": 2,
+      "department": "WeRun · 后端",
+      "studentNo": "20230102",
+      "month": "2026-10",
+      "postCount": 9,
+      "likeReceivedCount": 112,
+      "commentReceivedCount": 28,
+      "lastPostTime": "2026-10-18T11:00:00"
+    }
+  ],
+  "timestamp": 1729240000000
+}
+```
+
+---
+
+### 7.2 获取数据看板宏观总览指标
+- **请求方式**：`GET`
+- **请求路径**：`/api/stats/overview`
+- **安全要求**：需要 Bearer Token (仅教师角色)
+- **查询参数**：
+  | 参数名 | 类型 | 必填 | 默认值 | 说明 |
+  | :--- | :--- | :--- | :--- | :--- |
+  | `month` | `string` | 否 | 当前月份 (如 `2026-10`) | 统计月份，格式为 `YYYY-MM` |
+  | `department` | `string` | 否 | 全部部门 | 部门筛选 |
+- **响应示例**：
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": {
+    "month": "2026-10",
+    "department": "全部部门",
+    "totalPosts": 32,
+    "totalLikes": 386,
+    "totalComments": 94,
+    "activeStudentCount": 4,
+    "totalStudentCount": 4,
+    "topPoster": {
+      "userId": "u_student_1",
+      "userName": "李云泽",
+      "gender": 1,
+      "department": "WeRun · 前端",
+      "studentNo": "20230101",
+      "month": "2026-10",
+      "postCount": 12,
+      "likeReceivedCount": 148,
+      "commentReceivedCount": 42,
+      "lastPostTime": "2026-10-18T14:00:00"
+    }
+  },
+  "timestamp": 1729240000000
+}
+```
+
+---
+
+### 7.3 穿透查看指定学生在某月发布的全部动态详情
+- **请求方式**：`GET`
+- **请求路径**：`/api/stats/students/{studentId}/posts`
+- **安全要求**：需要 Bearer Token (仅教师角色)
+- **路径参数**：`studentId`（学生用户 ID，如 `u_student_1`）
+- **查询参数**：`month`（可选，默认当前月）
+- **响应示例**：返回与 `PostDTO` 完全一致的动态列表，方便前端复用动态卡片展示并支持一键删除。
+
+---
+
+### 7.4 导出月度学生发帖统计 CSV 报表
+- **请求方式**：`GET`
+- **请求路径**：`/api/stats/export`
+- **安全要求**：需要 Bearer Token (仅教师角色)
+- **响应特征**：
+  - `Content-Type`: `text/csv; charset=UTF-8`
+  - `Content-Disposition`: `attachment; filename="monthly_stats_2026-10.csv"`
+  - **防乱码保障**：文件最前端内置标准 UTF-8 BOM (`\uFEFF`)，Windows 系统下使用 Microsoft Excel 或 WPS 双击打开 100% 正常显示无乱码。
+- **报表包含表头**：
+  ```csv
+  学号,姓名,性别,所属组织,技术方向,统计月份,月度发帖量,累计获赞数,累计获评数,最近发帖时间
+  ```
+
+---
+
+## 八、 常用调试脚本与用例
+
+### 8.1 cURL 快速登录与获取资料
+```bash
+# 1. 登录李云泽账号
+curl -X POST http://localhost:8088/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"phone":"13800000001","password":"password123"}'
+
+# 2. 查询通讯录 (需替换为实际返回的 token)
+curl -X GET http://localhost:8088/api/user/contacts \
+  -H "Authorization: Bearer <TOKEN>"
+```
+
+### 8.2 PowerShell 快速测试脚本
+```powershell
+$login = Invoke-RestMethod -Uri "http://localhost:8088/api/auth/login" -Method Post -ContentType "application/json; charset=utf-8" -Body '{"phone":"13800000001","password":"password123"}'
+$token = $login.data.token
+$headers = @{ "Authorization" = "Bearer $token" }
+
+# 查询会话列表
+$convs = Invoke-RestMethod -Uri "http://localhost:8088/api/chat/conversations" -Method Get -Headers $headers
+$convs.data | Format-Table -Property id, unreadCount, updatedAt
+```

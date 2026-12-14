@@ -1,0 +1,101 @@
+package com.werun.icephone.websocket;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.werun.icephone.dto.chat.WsChatPacket;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+
+import java.io.IOException;
+import java.util.Collections;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+@Slf4j
+@Component
+public class WebSocketSessionManager {
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    /**
+     * 用户 ID -> 活跃 WebSocket 会话集合 (支持同用户多端登录)
+     */
+    private final Map<String, Set<WebSocketSession>> userSessions = new ConcurrentHashMap<>();
+
+    /**
+     * Session ID -> 用户 ID 反向映射
+     */
+    private final Map<String, String> sessionUserMap = new ConcurrentHashMap<>();
+
+    /**
+     * 注册客户端会话
+     */
+    public void registerSession(String userId, WebSocketSession session) {
+        userSessions.computeIfAbsent(userId, k -> Collections.newSetFromMap(new ConcurrentHashMap<>())).add(session);
+        sessionUserMap.put(session.getId(), userId);
+        log.info("WebSocket 会话已建立: userId={}, sessionId={}, 当前用户连接数={}",
+                userId, session.getId(), userSessions.get(userId).size());
+    }
+
+    /**
+     * 移除客户端会话
+     */
+    public void removeSession(WebSocketSession session) {
+        String userId = sessionUserMap.remove(session.getId());
+        if (userId != null) {
+            Set<WebSocketSession> sessions = userSessions.get(userId);
+            if (sessions != null) {
+                sessions.remove(session);
+                if (sessions.isEmpty()) {
+                    userSessions.remove(userId);
+                }
+            }
+            log.info("WebSocket 会话已注销: userId={}, sessionId={}", userId, session.getId());
+        }
+    }
+
+    /**
+     * 判断用户是否在线
+     */
+    public boolean isUserOnline(String userId) {
+        Set<WebSocketSession> sessions = userSessions.get(userId);
+        return sessions != null && !sessions.isEmpty();
+    }
+
+    /**
+     * 向指定用户的所有活跃连接推送信令包
+     */
+    public void sendPacketToUser(String userId, WsChatPacket packet) {
+        Set<WebSocketSession> sessions = userSessions.get(userId);
+        if (sessions == null || sessions.isEmpty()) {
+            return;
+        }
+
+        for (WebSocketSession session : sessions) {
+            if (session.isOpen()) {
+                sendPacket(session, packet);
+            }
+        }
+    }
+
+    /**
+     * 向指定 Session 单发信令包
+     */
+    public void sendPacket(WebSocketSession session, WsChatPacket packet) {
+        if (session == null || !session.isOpen()) {
+            return;
+        }
+        try {
+            String json = objectMapper.writeValueAsString(packet);
+            synchronized (session) {
+                if (session.isOpen()) {
+                    session.sendMessage(new TextMessage(json));
+                }
+            }
+        } catch (IOException e) {
+            log.error("WebSocket 消息推送失败: sessionId={}, err={}", session.getId(), e.getMessage());
+        }
+    }
+}
