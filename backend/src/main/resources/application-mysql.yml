@@ -9,10 +9,5 @@ spring:
     username: ${MYSQL_USER:root}
     password: ${MYSQL_PWD:change_me}
     driver-class-name: com.mysql.cj.jdbc.Driver
-  sql:
-    init:
-      mode: never
-      schema-locations: classpath:db/schema.sql
-      data-locations: classpath:db/data.sql
-      encoding: UTF-8
-      continue-on-error: true
+
+mybatis-plus:

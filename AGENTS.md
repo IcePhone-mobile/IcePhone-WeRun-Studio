@@ -54,7 +54,21 @@ mobile/lib/
 
 ---
 
-## 三、 GitHub 多人协作与 Public 公开仓库安全准则
+## 三、 后端工程规范与前后端接口联调约定
+
+### 1. 后端分层与安全红线 (Spring Boot 3)
+- **严格分层**：遵循 `Controller -> Service -> Mapper -> Entity` 职责边界，禁止在 Controller 中直接编写业务逻辑或数据库查询。
+- **统一响应与异常**：接口统一返回 `Result<T>` 包装结构；业务错误统一抛出 `BusinessException(code, message)`，由 `GlobalExceptionHandler` 集中处理，禁止将未脱敏堆栈直接暴露给客户端。
+- **身份与权限边界**：接口一律通过 `UserContext`（由 `JwtInterceptor` 从合法 Access Token 解析）获取当前登录用户 ID 与角色，**严禁直接信任前端传入的 `userId` 或 `role` 参数**；管理类接口（如删帖、数据看板）必须在 Service 层强校验 `TEACHER` 角色权限。
+- **参数校验**：请求 DTO 必须使用 `jakarta.validation` 注解（`@Valid`、`@NotBlank` 等）校验入参合法性。
+
+### 2. 前后端联调与 API 文档同步规范
+- **环境一致**：后端本地默认以 `dev`（H2 内存库 + Flyway）零配置启动，监听 `8088` 端口；移动端默认自适应指向本地 `8088` 端口。
+- **契约先行与文档同步**：后端新增或修改 REST 接口、字段结构、错误码或 `/ws/chat` WebSocket 事件格式时，**必须同步更新** Controller 上的 OpenAPI (`@Operation`) 注解与 [API_DOCUMENTATION.md](backend/API_DOCUMENTATION.md)，并在 Pull Request 描述中注明接口变更，方便前端及时对齐。
+
+---
+
+## 四、 GitHub 多人协作与 Public 公开仓库安全准则
 
 本项目以 **Public（公开）** 形式托管于 GitHub（`IcePhone-mobile/IcePhone-WeRun-Studio`），所有协作者与智能体在编写和提交代码前，必须严格遵守以下安全红线，防止敏感信息泄露：
 
@@ -81,35 +95,35 @@ mobile/lib/
 
 ---
 
-## 四、 数据库变更与 Migration 协作规范
+## 五、 数据库变更与 Flyway 自动迁移规范
 
-为确保多人协作与多环境部署时数据库结构严格一致，数据库脚本按 **全量基线 (`init.sql`) + 递增迁移 (`migrations/`)** 结构组织管理：
+为确保多人协作与多环境（本地开发 H2/MySQL、自动化测试、生产部署）数据库结构严格一致，本项目已集成 **Flyway** 自动化版本迁移引擎，所有数据库脚本统一存放于 `backend/src/main/resources/db/migration/`：
 
 ```text
-db/
-  init.sql              # 基线：建库建表 + 基础数据，全量快照
-  migrations/
-    001_add_user_email.sql
-    002_create_order_table.sql
-    003_add_index.sql
+backend/src/main/resources/db/migration/
+├── V1__init.sql                # 全量基线：建表结构 + 初始脱敏演示数据 (永久冻结)
+├── V2__add_user_avatar.sql     # 增量迁移示例：新增字段/改表 (注意双下划线 __)
+└── V3__add_post_index.sql      # 增量迁移示例：补充索引或数据订正
 ```
 
-*(注：本项目当前初始化基线脚本存放于 `backend/src/main/resources/db/` 与 `deploy/mysql/init/`，后续新增变更统一遵循上述目录与增量迁移规范。)*
-
-### 开发者日常流程
-1. **拉取最新脚本**：每天开发前拉取远程最新代码，获取其他协作者新增的 `migrations/` 脚本。
-2. **本地按序执行**：在自己的本地数据库上，**严格按照文件序号顺序**执行自己尚未运行过的迁移脚本，保持本地库结构与团队同步。
-3. **增量提交变更**：自己需要修改表结构、字段、索引或补充基础数据时，**新建一个带递增序号的 SQL 文件**（例如 `004_add_xxx.sql`）并随代码一起提交；**严禁直接修改已有的 `init.sql` 基线或仅手动在本地库/测试库改表而不提交脚本**。
-4. **基线与隐私约定**：
-   - 仅在全新空库初始化时执行 `init.sql`，随后依次执行全量 `migrations/`；
-   - 所有建表与数据脚本中严禁出现真实师生姓名、手机号、邮箱或生产凭据。
+### 开发者日常协作规范
+1. **拉取即自动同步**：每天 `git pull` 获取最新代码后直接启动 Spring Boot 后端，Flyway 会自动比对数据库中的 `flyway_schema_history` 记录表，按版本号顺序自动执行所有尚未运行过的增量 SQL 脚本，**无需人工记忆和手动跑脚本**。
+2. **命名严格遵循 Flyway 格式**：新增脚本必须使用 `V<递增版本号>__<简短英文描述>.sql` 命名（注意：`V` 大写，版本号与描述之间为**两个下划线 `__`**，如 `V2__add_xxx.sql`）。多人同时开发若发生版本号冲突，合入前须调整为更高版本号。
+3. **历史脚本不可变禁令**：**严禁修改任何已经提交并执行过的历史 `V*__*.sql` 文件（包括 `V1__init.sql`）**，否则 Flyway 会因 Checksum（校验和）不匹配而阻断服务启动；同时严禁仅在本地或服务器数据库手动改表而不提交迁移脚本。
+4. **存量旧库首次接入说明**：系统已配置 `baseline-on-migrate: true` 与 `baseline-version: 1`。已存在历史表数据的本地或线上 MySQL 在首次升级重启时，会自动打上 V1 基线标记并跳过 `V1__init.sql`，后续仅自动执行 `V2` 及以上的新增迁移脚本。
+5. **跨库兼容与隐私红线**：迁移脚本必须同时兼容 MySQL 8.4 与单元测试 H2 (`MODE=MySQL`)，提交前须运行 `mvn test` 验证；所有脚本中严禁出现真实师生姓名、手机号、邮箱或生产凭据。
 
 ---
 
-## 五、 沟通与协作准则
+## 六、 沟通与协作准则
 
 1. **`README.md` 与 `AGENTS.md` 职责分离**：
-   - `README.md` 仅用于展示项目简介、核心功能与快速启动说明，不记录开发流水账；
+   - `README.md` 仅用于展示项目简介、核心功能、环境要求与快速启动说明，不记录开发流水账；
    - 本文件 (`AGENTS.md`) 作为团队与智能体统一遵守的协作开发规范，如有工程规范演进需同步更新。
    - 每次工作任务完成后，将阶段改动要点、任务状态整理到本地记录文件 `.local/time_point.md`（不纳入版本控制），以便上下文交接。
-2. **代码交付标准**：代码改动必须优先提供**可直接运行、逻辑分层明确、注释精简关键**的代码，并尽量覆盖单元测试与静态分析检查。
+2. **Pull Request 合并前自检门禁**：
+   - 首次拉库已启用钩子：`git config core.hooksPath .githooks`；
+   - 涉及移动端改动须通过：`cd mobile && flutter analyze`（0 错误 0 警告）与 `flutter test`；
+   - 涉及后端或数据库迁移脚本改动须通过：`cd backend && mvn test`；
+   - 提交前执行 `git diff --cached` 确认无真实 IP、密钥、凭据或个人隐私信息泄露。
+3. **代码交付标准**：代码改动必须优先提供**可直接运行、逻辑分层明确、注释精简关键**的代码，并尽量覆盖单元测试与静态分析检查。

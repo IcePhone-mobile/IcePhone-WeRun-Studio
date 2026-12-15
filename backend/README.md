@@ -21,8 +21,8 @@
 
 ## 二、 运行与调试方式
 
-### 1. 零配置快速启动 (内置内存库与种子数据)
-项目默认启用 `dev` 配置文件，采用兼容 MySQL 模式的 H2 内存库，**无需 Streaky 手动建表或输入数据库密码**即可直接运行：
+### 1. 零配置快速启动 (内置内存库与 Flyway 自动迁移)
+项目默认启用 `dev` 配置文件，采用兼容 MySQL 模式的 H2 内存库配合 Flyway 自动建表与注入演示数据，**无需手动建表或输入数据库密码**即可直接运行：
 ```bash
 # 方式 A：Maven 启动
 cd backend
@@ -38,17 +38,17 @@ Started IcePhoneApplication in 5.468 seconds
 ```
 
 ### 2. 生产 / 本地真实 MySQL 启动
-如需连接 Streaky 本地 MySQL（3306 端口）：
+如需连接本地或生产 MySQL（3306 端口）：
 ```bash
-# 激活 mysql 配置文件，并通过环境变量或参数指定数据库密码
-java -jar target/icephone-server-1.0.0-SNAPSHOT.jar --spring.profiles.active=mysql --MYSQL_PWD=您的MySQL密码
+# 激活 mysql 配置文件，并通过环境变量或参数指定数据库密码与 JWT 密钥
+java -jar target/icephone-server-1.0.0-SNAPSHOT.jar --spring.profiles.active=mysql --MYSQL_PWD=您的MySQL密码 --JWT_SECRET=您的随机强密钥
 ```
 
 ### 3. API 交互式文档与详细规范
 服务启动后，在浏览器访问：
 - **Swagger UI 交互界面**：[http://localhost:8088/swagger-ui.html](http://localhost:8088/swagger-ui.html)
 - **OpenAPI v3 JSON**：[http://localhost:8088/v3/api-docs](http://localhost:8088/v3/api-docs)
-- **完整离线接口文档 (Markdown)**：详见 [API_DOCUMENTATION.md](file:///E:/IcePhone_WeRunStudio/backend/API_DOCUMENTATION.md)（含请求响应报文、字段约束、错误码与 WebSocket 协议实测样例）
+- **完整离线接口文档 (Markdown)**：详见 [API_DOCUMENTATION.md](API_DOCUMENTATION.md)（含请求响应报文、字段约束、错误码与 WebSocket 协议实测样例）
 
 ---
 
