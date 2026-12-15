@@ -12,7 +12,7 @@
 | **应用框架** | Spring Boot 3.2.5 | 现代化轻量级企业框架 |
 | **持久层框架** | MyBatis-Plus 3.5.5 | 单表极简 CRUD，兼顾复杂统计与聚合查询 |
 | **数据库** | MySQL 8.x / H2 Database | 生产连接 MySQL；本地提供开箱即用 H2 兼容模式 |
-| **安全与认证** | BCrypt + java-jwt (4.4.0) | 密码哈希加密，基于 Token 的无状态拦截鉴权 |
+| **安全与认证** | BCrypt + java-jwt (4.4.0) | 密码哈希加密，JWT 验签与服务端会话撤销 |
 | **API 文档** | SpringDoc OpenAPI 3 (2.3.0) | 交互式接口文档 (`/swagger-ui.html`) |
 | **构建管理** | Apache Maven 3.9+ | 依赖管理与打包 |
 | **默认监听端口** | **`8088`** | 避开本地常见 8080 端口占用 |
@@ -40,7 +40,7 @@ Started IcePhoneApplication in 5.468 seconds
 ### 2. 生产 / 本地真实 MySQL 启动
 如需连接本地或生产 MySQL（3306 端口）：
 ```bash
-# 激活 mysql 配置文件，并通过环境变量或参数指定数据库密码与 JWT 密钥
+# 激活 mysql 配置文件，并通过环境变量或参数指定数据库密码与 JWT 密钥（至少 32 字节的随机密钥；非 dev 环境无默认值）
 java -jar target/icephone-server-1.0.0-SNAPSHOT.jar --spring.profiles.active=mysql --MYSQL_PWD=您的MySQL密码 --JWT_SECRET=您的随机强密钥
 ```
 
@@ -57,7 +57,9 @@ java -jar target/icephone-server-1.0.0-SNAPSHOT.jar --spring.profiles.active=mys
 所有接口遵循统一包装格式：`{ "code": 200, "message": "...", "data": ..., "timestamp": ... }`。
 
 ### 1. 身份认证模块 (`/api/auth`)
-- `POST /api/auth/login`：手机号 + 密码登录，返回 JWT Token 与用户信息。
+- `POST /api/auth/login`：手机号 + 密码登录，返回双 Token 与用户信息。
+- `POST /api/auth/refresh`：轮换 Refresh Token 并签发新的 Access Token。
+- `POST /api/auth/logout`：使用 Refresh Token 撤销当前设备会话。
 - `POST /api/auth/register`：成员注册。强制校验组织架构规范：
   - 学生角色必须属于 `WeRun`（前端/后端）或 `IcePhone`（移动端/小程序端）；
   - 教师角色固定归类为 `教师` 且 `organization` 为空。

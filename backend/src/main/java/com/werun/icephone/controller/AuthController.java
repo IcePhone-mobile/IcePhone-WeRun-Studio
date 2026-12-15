@@ -44,4 +44,10 @@ public class AuthController {
         TokenRefreshResponse response = authService.refreshToken(request);
         return Result.success(response, "刷新成功");
     }
+    @Operation(summary = "撤销当前会话（使用 Refresh Token，无需有效的 Access Token）")
+    @PostMapping("/logout")
+    public Result<Void> logout(@Valid @RequestBody RefreshTokenRequest request) {
+        authService.logout(request);
+        return Result.success(null, "退出登录成功");
+    }
 }

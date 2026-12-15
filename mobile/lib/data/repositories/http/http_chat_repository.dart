@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:icephone_mobile/core/network/api_client.dart';
 import 'package:icephone_mobile/core/storage/local_chat_db.dart';
 import 'package:icephone_mobile/data/models/message_model.dart';
 import 'package:icephone_mobile/data/models/user_model.dart';
 import 'package:icephone_mobile/data/repositories/chat_repository.dart';
+import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 /// 基于真实 HTTP 与 WebSocket 的单聊即时通讯仓储实现
@@ -17,10 +19,12 @@ class HttpChatRepository implements IChatRepository {
 
   WebSocketChannel? _wsChannel;
   Timer? _heartbeatTimer;
+  Timer? _reconnectTimer;
+  int _socketGeneration = 0;
   String? _connectedToken;
 
   HttpChatRepository({ApiClient? apiClient})
-      : _client = apiClient ?? ApiClient.instance;
+    : _client = apiClient ?? ApiClient.instance;
 
   @override
   Stream<MessageModel> get messageStream => _messageStreamController.stream;
@@ -35,21 +39,22 @@ class HttpChatRepository implements IChatRepository {
 
     try {
       final wsHost = _resolveWsHost();
-      final uri = Uri.parse('$wsHost/ws/chat?token=$token');
-      _wsChannel = WebSocketChannel.connect(uri);
-
-      _wsChannel!.stream.listen(
+      final uri = Uri.parse('$wsHost/ws/chat');
+      final channel = kIsWeb
+          ? WebSocketChannel.connect(
+              uri.replace(queryParameters: {'token': token}),
+            )
+          : IOWebSocketChannel.connect(
+              uri,
+              headers: {'Authorization': 'Bearer $token'},
+            );
+      _wsChannel = channel;
+      channel.stream.listen(
         (data) {
-          _handleWsMessage(data);
+          if (identical(_wsChannel, channel)) _handleWsMessage(data);
         },
-        onError: (err) {
-          debugPrint('WebSocket 出错: $err');
-          _reconnectAfterDelay();
-        },
-        onDone: () {
-          debugPrint('WebSocket 连接关闭');
-          _reconnectAfterDelay();
-        },
+        onError: (Object _) => _reconnectAfterDelay(channel),
+        onDone: () => _reconnectAfterDelay(channel),
       );
 
       // 启动心跳保活 (每 25 秒一次 PING)
@@ -58,7 +63,7 @@ class HttpChatRepository implements IChatRepository {
         sendWsPing();
       });
     } catch (e) {
-      debugPrint('WebSocket 连接异常: $e');
+      debugPrint('WebSocket 连接异常');
     }
   }
 
@@ -71,9 +76,10 @@ class HttpChatRepository implements IChatRepository {
       if (event == 'MESSAGE') {
         final msgData = map['data'] as Map<String, dynamic>?;
         if (msgData != null) {
-          final message =
-              MessageModel.fromJson(msgData).copyWith(status: MessageStatus.success);
-          if (LocalChatDb.instance.isInitialized && message.receiverId.isNotEmpty) {
+          final message = MessageModel.fromJson(msgData)
+              .copyWith(status: MessageStatus.success);
+          if (LocalChatDb.instance.isInitialized &&
+              message.receiverId.isNotEmpty) {
             LocalChatDb.instance.saveMessage(message.receiverId, message);
           }
           _messageStreamController.add(message);
@@ -92,18 +98,42 @@ class HttpChatRepository implements IChatRepository {
     }
   }
 
+  void closeRealtimeConnection() => _disconnectWebSocket();
+
   void _disconnectWebSocket() {
+    ++_socketGeneration;
+    _reconnectTimer?.cancel();
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
-    _wsChannel?.sink.close();
+    final channel = _wsChannel;
     _wsChannel = null;
+    _connectedToken = null;
+    channel?.sink.close();
   }
 
-  void _reconnectAfterDelay() {
+  void _reconnectAfterDelay(WebSocketChannel channel) {
+    if (!identical(_wsChannel, channel)) return;
     _heartbeatTimer?.cancel();
     _wsChannel = null;
-    Future.delayed(const Duration(seconds: 5), () {
-      if (_connectedToken == _client.token && _client.token != null) {
+    final socketGeneration = _socketGeneration;
+    final sessionGeneration = _client.sessionGeneration;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = Timer(const Duration(seconds: 5), () async {
+      if (socketGeneration != _socketGeneration ||
+          _client.token == null ||
+          sessionGeneration != _client.sessionGeneration) {
+        return;
+      }
+      if (_client.token == _connectedToken) {
+        try {
+          // A policy close or a failed handshake may mean the Access Token expired.
+          await _client.get('/api/user/me');
+        } catch (_) {
+          // The HTTP client owns refresh and confirmed session expiry.
+        }
+      }
+      if (socketGeneration == _socketGeneration &&
+          sessionGeneration == _client.sessionGeneration) {
         connectWebSocketIfNeeded();
       }
     });
@@ -122,13 +152,18 @@ class HttpChatRepository implements IChatRepository {
   }
 
   @override
-  Future<List<ConversationModel>> getRecentConversations(String currentUserId) async {
+  Future<List<ConversationModel>> getRecentConversations(
+    String currentUserId,
+  ) async {
     connectWebSocketIfNeeded();
     try {
       final data = await _client.get('/api/chat/conversations');
       if (data is List) {
         final list = data
-            .map((item) => ConversationModel.fromJson(item as Map<String, dynamic>))
+            .map(
+              (item) =>
+                  ConversationModel.fromJson(item as Map<String, dynamic>),
+            )
             .toList();
         if (LocalChatDb.instance.isInitialized) {
           await LocalChatDb.instance.saveConversations(currentUserId, list);
@@ -157,12 +192,17 @@ class HttpChatRepository implements IChatRepository {
   }
 
   @override
-  Future<List<UserModel>> refreshContactsFromDatabase(String currentUserId) async {
+  Future<List<UserModel>> refreshContactsFromDatabase(
+    String currentUserId,
+  ) async {
     return await getAllContacts(currentUserId);
   }
 
   @override
-  Future<List<MessageModel>> getMessages(String currentUserId, String partnerId) async {
+  Future<List<MessageModel>> getMessages(
+    String currentUserId,
+    String partnerId,
+  ) async {
     try {
       final data = await _client.get(
         '/api/chat/messages/$partnerId',
@@ -206,8 +246,8 @@ class HttpChatRepository implements IChatRepository {
     try {
       final data = await _client.post('/api/chat/send', body: body);
       if (data is Map<String, dynamic>) {
-        final savedMessage =
-            MessageModel.fromJson(data).copyWith(status: MessageStatus.success);
+        final savedMessage = MessageModel.fromJson(data)
+            .copyWith(status: MessageStatus.success);
         // 2. 成功后更新本地 SQLite 状态与正式服务端分配的 ID
         if (LocalChatDb.instance.isInitialized) {
           await LocalChatDb.instance.updateMessageStatus(
@@ -235,7 +275,10 @@ class HttpChatRepository implements IChatRepository {
   }
 
   @override
-  Future<Map<String, dynamic>> uploadFile(String filePath, {String? customFileName}) async {
+  Future<Map<String, dynamic>> uploadFile(
+    String filePath, {
+    String? customFileName,
+  }) async {
     final result = await _client.uploadMultipartFile(
       '/api/chat/upload',
       filePath,

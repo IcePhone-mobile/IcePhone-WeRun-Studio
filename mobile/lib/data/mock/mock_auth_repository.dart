@@ -5,6 +5,7 @@ import 'package:icephone_mobile/data/repositories/auth_repository.dart';
 
 class MockAuthRepository implements IAuthRepository {
   UserModel? _currentUser;
+  final Map<String, String> _changedPasswords = {};
 
   MockAuthRepository({UserModel? initialUser}) : _currentUser = initialUser;
 
@@ -55,11 +56,11 @@ class MockAuthRepository implements IAuthRepository {
       throw Exception('该手机号尚未注册，请先注册');
     }
 
-    if (matched.password != null &&
-        matched.password!.isNotEmpty &&
-        matched.password != password &&
-        password != '123456' &&
-        matched.password != '123456') {
+    final changed = _changedPasswords[matched.id];
+    final accepted = changed != null
+        ? changed == password
+        : matched.password == password || password == '123456';
+    if (!accepted) {
       throw Exception('密码错误，请重新输入');
     }
 
@@ -137,9 +138,23 @@ class MockAuthRepository implements IAuthRepository {
     await Future.delayed(const Duration(milliseconds: 50));
     _currentUser = null;
     if (AppPreferences.isInitialized) {
-      await AppPreferences.instance.clearToken();
       await AppPreferences.instance.clearCurrentUser();
     }
+  }
+
+  @override
+  Future<bool> changePassword({required String currentPassword, required String newPassword}) async {
+    final user = _currentUser;
+    if (user == null) throw Exception('请先登录');
+    final changed = _changedPasswords[user.id];
+    final accepted = changed != null
+        ? changed == currentPassword
+        : user.password == currentPassword || currentPassword == '123456';
+    if (!accepted) throw Exception('当前密码不正确');
+    if (currentPassword == newPassword) throw Exception('新密码不能与当前密码相同');
+    _changedPasswords[user.id] = newPassword;
+    await logout();
+    return true;
   }
 
   @override

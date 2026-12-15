@@ -28,16 +28,14 @@ spring:
 mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
   global-config:
     db-config:
       id-type: assign_uuid
 
 jwt:
-  secret: ${JWT_SECRET:dev-only-local-jwt-secret-change-in-production}
+  secret: ${JWT_SECRET}
   access-token-expire-seconds: 1800
   refresh-token-expire-seconds: 1209600
-  expire-seconds: 1800
 
 springdoc:
   swagger-ui:

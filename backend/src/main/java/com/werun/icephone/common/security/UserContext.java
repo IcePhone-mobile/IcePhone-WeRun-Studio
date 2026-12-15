@@ -15,6 +15,7 @@ public class UserContext {
     @AllArgsConstructor
     public static class CurrentUser {
         private String userId;
+        private String sessionId;
         private String phone;
         private String role;
     }

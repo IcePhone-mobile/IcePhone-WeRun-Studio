@@ -6,10 +6,7 @@ abstract class IAuthRepository {
   Future<UserModel> switchUser(String userId);
 
   /// 手机号密码登录
-  Future<UserModel> login({
-    required String phone,
-    required String password,
-  });
+  Future<UserModel> login({required String phone, required String password});
 
   /// 用户注册
   /// 包含必填字段：手机号、密码、姓名、性别、身份 (学生/教师)
@@ -29,6 +26,12 @@ abstract class IAuthRepository {
 
   /// 退出登录
   Future<void> logout();
+
+  /// 返回本地凭证是否清理成功；抛出异常表示未收到服务端改密成功确认。
+  Future<bool> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  });
 
   /// 更新个人资料 (姓名、简介、邮箱、部门、性别、电话)
   Future<UserModel> updateProfile({

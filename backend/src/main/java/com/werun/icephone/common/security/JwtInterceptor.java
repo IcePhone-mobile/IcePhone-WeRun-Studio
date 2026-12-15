@@ -2,6 +2,7 @@ package com.werun.icephone.common.security;
 
 import com.auth0.jwt.interfaces.DecodedJWT;
 import com.werun.icephone.common.exception.BusinessException;
+import com.werun.icephone.service.AuthSessionService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -15,7 +16,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
 @RequiredArgsConstructor
 public class JwtInterceptor implements HandlerInterceptor {
 
-    private final JwtUtils jwtUtils;
+    private final AuthSessionService sessions;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
@@ -30,13 +31,9 @@ public class JwtInterceptor implements HandlerInterceptor {
         }
 
         String token = authHeader.substring(7).trim();
-        DecodedJWT jwt = jwtUtils.verifyAndDecode(token);
+        DecodedJWT jwt = sessions.authenticateAccess(token);
         if (jwt == null) {
             throw new BusinessException(401, "无效的登录凭证，请重新登录");
-        }
-
-        if (jwtUtils.isRefreshToken(jwt)) {
-            throw new BusinessException(401, "请使用访问令牌(Access Token)访问接口");
         }
 
         String userId = jwt.getSubject();
@@ -45,6 +42,7 @@ public class JwtInterceptor implements HandlerInterceptor {
 
         UserContext.set(UserContext.CurrentUser.builder()
                 .userId(userId)
+                .sessionId(jwt.getClaim(JwtUtils.SESSION_ID).asString())
                 .phone(phone)
                 .role(role)
                 .build());
