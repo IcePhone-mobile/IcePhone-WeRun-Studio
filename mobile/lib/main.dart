@@ -25,11 +25,12 @@ import 'package:provider/provider.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await AppPreferences.init();
+  final preferences = await AppPreferences.init();
+  await preferences.discardLegacyTokens();
   await LocalChatDb.instance.init();
-  final token = AppPreferences.instance.getToken();
-  if (token != null && token.isNotEmpty) {
-    ApiClient.instance.setToken(token);
+  await ApiClient.instance.restoreSession();
+  if (ApiClient.instance.token == null) {
+    await preferences.clearCurrentUser();
   }
   runApp(const IcePhoneApp());
 }
@@ -74,6 +75,9 @@ class IcePhoneApp extends StatelessWidget {
             if (currentUid == null ||
                 (vm.syncedUserId != null && vm.syncedUserId != currentUid)) {
               vm.clearSession(notify: false);
+              if (effectiveChatRepo is HttpChatRepository) {
+                effectiveChatRepo.closeRealtimeConnection();
+              }
             }
             return vm;
           },

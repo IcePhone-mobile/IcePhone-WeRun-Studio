@@ -62,6 +62,56 @@ void main() {
       expect(find.text('周明辉'), findsNothing);
     });
 
+    testWidgets('用户重置密码：确认校验、原密码错误、成功退出并使用新密码登录', (tester) async {
+      tester.view.physicalSize = const Size(1080, 1920);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.pumpWidget(ChangeNotifierProvider.value(
+        value: authVm,
+        child: MaterialApp(home: Consumer<AuthViewModel>(
+          builder: (_, vm, _) => vm.isLoggedIn
+              ? const ProfileView()
+              : const Scaffold(body: Text('登录页')),)),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('重置密码'));
+      await tester.pumpAndSettle();
+      final fields = find.byType(TextFormField);
+      final submit = find.text('确认重置');
+      const replacement = 'Test-replacement-42';
+      await tester.enterText(fields.at(0), 'Incorrect-password');
+      await tester.enterText(fields.at(1), replacement);
+      await tester.enterText(fields.at(2), 'Does-not-match');
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(find.text('两次输入的新密码不一致'), findsOneWidget);
+      await tester.enterText(fields.at(2), replacement);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(find.text('当前密码不正确'), findsOneWidget);
+      expect(authVm.isLoggedIn, isTrue);
+      final user = authVm.currentUser!;
+      final original = user.password ?? '123456';
+      await tester.enterText(fields.at(0), original);
+      await tester.tap(submit);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      expect(find.text('登录页'), findsOneWidget);
+      expect(find.text('密码已重置，请使用新密码重新登录'), findsOneWidget);
+      expect(authVm.isLoggedIn, isFalse);
+      final oldLogin = authVm.login(phone: user.phone, password: original);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(await oldLogin, isFalse);
+      final newLogin = authVm.login(phone: user.phone, password: replacement);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(await newLogin, isTrue);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('Tapping logout button shows confirmation dialog',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 1920);

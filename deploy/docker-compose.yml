@@ -39,6 +39,7 @@ services:
         condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: mysql
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET before starting the backend}
       MYSQL_HOST: mysql
       MYSQL_PORT: 3306
       MYSQL_DB: icephone_werun

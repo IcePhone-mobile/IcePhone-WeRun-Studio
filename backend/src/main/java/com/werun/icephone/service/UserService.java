@@ -1,5 +1,6 @@
 package com.werun.icephone.service;
 
+import com.werun.icephone.dto.user.ChangePasswordRequest;
 import com.werun.icephone.dto.user.UpdateProfileRequest;
 import com.werun.icephone.dto.user.UserDTO;
 
@@ -21,4 +22,6 @@ public interface UserService {
      * 获取组织全体通讯录成员列表 (按角色与部门分组排序)
      */
     List<UserDTO> getAllContacts();
+
+    void changePassword(String userId, String sessionId, ChangePasswordRequest request);
 }

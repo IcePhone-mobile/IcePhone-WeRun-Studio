@@ -1,7 +1,10 @@
 package com.werun.icephone.websocket;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.werun.icephone.common.security.JwtUtils;
+import com.werun.icephone.dto.auth.LoginRequest;
+import com.werun.icephone.dto.auth.AuthResponse;
+import com.werun.icephone.dto.auth.RefreshTokenRequest;
+import com.werun.icephone.service.AuthService;
 import com.werun.icephone.dto.chat.WsChatPacket;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -28,14 +31,14 @@ class ChatWebSocketIntegrationTest {
     private int port;
 
     @Autowired
-    private JwtUtils jwtUtils;
+    private AuthService authService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Test
     @DisplayName("WebSocket 鉴权连接与 PING/PONG 心跳交互")
     void testWebSocketConnectionAndPingPong() throws Exception {
-        String token = jwtUtils.generateToken("u_student_1", "13800000001", "STUDENT");
+        String token = login().getAccessToken();
         URI uri = new URI("ws://localhost:" + port + "/ws/chat?token=" + token);
 
         StandardWebSocketClient client = new StandardWebSocketClient();
@@ -68,7 +71,7 @@ class ChatWebSocketIntegrationTest {
     @Test
     @DisplayName("WebSocket 单聊发送与服务端 ACK 回执确认")
     void testWebSocketSendMessageAndAck() throws Exception {
-        String token = jwtUtils.generateToken("u_student_1", "13800000001", "STUDENT");
+        String token = login().getAccessToken();
         URI uri = new URI("ws://localhost:" + port + "/ws/chat?token=" + token);
 
         StandardWebSocketClient client = new StandardWebSocketClient();
@@ -101,5 +104,28 @@ class ChatWebSocketIntegrationTest {
         assertEquals("SUCCESS", ackPacket.getStatus());
 
         session.close();
+    }
+    @Test
+    void revokedSessionClosesEstablishedSocketOnNextActivity() throws Exception {
+        AuthResponse login = login();
+        URI uri = new URI("ws://localhost:" + port + "/ws/chat?token=" + login.getAccessToken());
+        CompletableFuture<org.springframework.web.socket.CloseStatus> closed = new CompletableFuture<>();
+        WebSocketSession socket = new StandardWebSocketClient().execute(new TextWebSocketHandler() {
+            @Override
+            public void afterConnectionClosed(WebSocketSession session, org.springframework.web.socket.CloseStatus status) {
+                closed.complete(status);
+            }
+        }, null, uri).get(5, TimeUnit.SECONDS);
+        try {
+            authService.logout(RefreshTokenRequest.builder().refreshToken(login.getRefreshToken()).build());
+            socket.sendMessage(new TextMessage("{\"action\":\"PING\"}"));
+            assertEquals(1008, closed.get(5, TimeUnit.SECONDS).getCode());
+        } finally {
+            socket.close();
+        }
+    }
+
+    private AuthResponse login() {
+        return authService.login(LoginRequest.builder().phone("13800000001").password("123456").build());
     }
 }

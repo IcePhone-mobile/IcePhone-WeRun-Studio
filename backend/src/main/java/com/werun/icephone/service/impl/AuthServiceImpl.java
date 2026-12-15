@@ -2,7 +2,6 @@ package com.werun.icephone.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.werun.icephone.common.exception.BusinessException;
-import com.werun.icephone.common.security.JwtUtils;
 import com.werun.icephone.dto.auth.AuthResponse;
 import com.werun.icephone.dto.auth.LoginRequest;
 import com.werun.icephone.dto.auth.RefreshTokenRequest;
@@ -12,6 +11,7 @@ import com.werun.icephone.dto.user.UserDTO;
 import com.werun.icephone.entity.UserEntity;
 import com.werun.icephone.mapper.UserMapper;
 import com.werun.icephone.service.AuthService;
+import com.werun.icephone.service.AuthSessionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -30,12 +30,13 @@ public class AuthServiceImpl implements AuthService {
 
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
-    private final JwtUtils jwtUtils;
+    private final AuthSessionService sessions;
 
     private static final List<String> WERUN_DEPTS = Arrays.asList("前端", "后端");
     private static final List<String> ICEPHONE_DEPTS = Arrays.asList("移动端", "小程序端");
 
     @Override
+    @Transactional
     public AuthResponse login(LoginRequest request) {
         String phone = request.getPhone().trim();
         UserEntity user = userMapper.selectOne(new LambdaQueryWrapper<UserEntity>()
@@ -49,15 +50,12 @@ public class AuthServiceImpl implements AuthService {
             throw new BusinessException("密码错误，请重新输入");
         }
 
-        String accessToken = jwtUtils.generateAccessToken(user.getId(), user.getPhone(), user.getRole());
-        String refreshToken = jwtUtils.generateRefreshToken(user.getId(), user.getPhone(), user.getRole());
-        return AuthResponse.builder()
-                .token(accessToken)
-                .accessToken(accessToken)
-                .refreshToken(refreshToken)
-                .expiresIn(jwtUtils.getAccessTokenExpireSeconds())
-                .user(UserDTO.fromEntity(user))
-                .build();
+        // Recheck under the same row lock used by password changes before opening a session.
+        UserEntity latest = userMapper.lockById(user.getId());
+        if (latest == null || !phone.equals(latest.getPhone()) || !user.getPassword().equals(latest.getPassword())) {
+            throw new BusinessException("账号登录信息已更新，请重试");
+        }
+        return openSession(latest);
     }
 
     @Override
@@ -122,59 +120,31 @@ public class AuthServiceImpl implements AuthService {
         log.info("新成员注册成功: name={}, phone={}, role={}, org={}, subDept={}",
                 user.getName(), user.getPhone(), user.getRole(), user.getOrganization(), user.getSubDepartment());
 
-        String accessToken = jwtUtils.generateAccessToken(user.getId(), user.getPhone(), user.getRole());
-        String refreshToken = jwtUtils.generateRefreshToken(user.getId(), user.getPhone(), user.getRole());
+        return openSession(user);
+    }
+
+    private AuthResponse openSession(UserEntity user) {
+        TokenRefreshResponse tokens = sessions.open(user);
         return AuthResponse.builder()
-                .token(accessToken)
-                .accessToken(accessToken)
-                .refreshToken(refreshToken)
-                .expiresIn(jwtUtils.getAccessTokenExpireSeconds())
+                .token(tokens.getAccessToken())
+                .accessToken(tokens.getAccessToken())
+                .refreshToken(tokens.getRefreshToken())
+                .expiresIn(tokens.getExpiresIn())
                 .user(UserDTO.fromEntity(user))
                 .build();
     }
 
     @Override
     public TokenRefreshResponse refreshToken(RefreshTokenRequest request) {
-        String tokenStr = request.getRefreshToken();
-        if (!StringUtils.hasText(tokenStr)) {
-            throw new BusinessException(401, "Refresh Token 不能为空");
+        TokenRefreshResponse tokens = sessions.rotate(request.getRefreshToken().trim());
+        if (tokens == null) {
+            throw new BusinessException(401, "登录会话已失效，请重新登录");
         }
+        return tokens;
+    }
 
-        com.auth0.jwt.interfaces.DecodedJWT jwt = jwtUtils.verifyAndDecode(tokenStr.trim());
-        if (jwt == null) {
-            throw new BusinessException(401, "Refresh Token 已过期或签名无效，请重新登录");
-        }
-
-        if (!jwtUtils.isRefreshToken(jwt)) {
-            throw new BusinessException(401, "令牌类型错误，禁止使用非 Refresh Token 进行刷新操作");
-        }
-
-        String userId = jwt.getSubject();
-        UserEntity user = userMapper.selectById(userId);
-        if (user == null) {
-            throw new BusinessException(401, "用户不存在或已被注销，请重新登录");
-        }
-
-        // 签发全新的短效访问令牌 (Access Token)
-        String newAccessToken = jwtUtils.generateAccessToken(user.getId(), user.getPhone(), user.getRole());
-
-        // 滑动续期机制 (Sliding Window Expiration):
-        // 若 Refresh Token 剩余时间已不足总有效期的一半，换发新 Refresh Token，保持活跃会话
-        String resultRefreshToken = tokenStr.trim();
-        java.util.Date expiresAt = jwt.getExpiresAt();
-        if (expiresAt != null) {
-            long remainingMillis = expiresAt.getTime() - System.currentTimeMillis();
-            long halfDurationMillis = (jwtUtils.getRefreshTokenExpireSeconds() * 1000) / 2;
-            if (remainingMillis < halfDurationMillis) {
-                resultRefreshToken = jwtUtils.generateRefreshToken(user.getId(), user.getPhone(), user.getRole());
-                log.info("用户 [{}] Refresh Token 剩余时间不足一半，触发滑动续期签发新长效令牌", user.getId());
-            }
-        }
-
-        return TokenRefreshResponse.builder()
-                .accessToken(newAccessToken)
-                .refreshToken(resultRefreshToken)
-                .expiresIn(jwtUtils.getAccessTokenExpireSeconds())
-                .build();
+    @Override
+    public void logout(RefreshTokenRequest request) {
+        sessions.logout(request.getRefreshToken().trim());
     }
 }

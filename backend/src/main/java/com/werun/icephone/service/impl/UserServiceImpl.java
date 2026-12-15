@@ -2,17 +2,21 @@ package com.werun.icephone.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.werun.icephone.common.exception.BusinessException;
+import com.werun.icephone.dto.user.ChangePasswordRequest;
 import com.werun.icephone.dto.user.UpdateProfileRequest;
 import com.werun.icephone.dto.user.UserDTO;
 import com.werun.icephone.entity.UserEntity;
 import com.werun.icephone.mapper.UserMapper;
+import com.werun.icephone.service.AuthSessionService;
 import com.werun.icephone.service.UserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -23,6 +27,8 @@ import java.util.stream.Collectors;
 public class UserServiceImpl implements UserService {
 
     private final UserMapper userMapper;
+    private final PasswordEncoder passwordEncoder;
+    private final AuthSessionService sessions;
 
     private static final List<String> WERUN_DEPTS = Arrays.asList("前端", "后端");
     private static final List<String> ICEPHONE_DEPTS = Arrays.asList("移动端", "小程序端");
@@ -39,7 +45,8 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public UserDTO updateProfile(String userId, UpdateProfileRequest request) {
-        UserEntity user = userMapper.selectById(userId);
+        // Profile writes must not race with the password update on the same row.
+        UserEntity user = userMapper.lockById(userId);
         if (user == null) {
             throw new BusinessException(404, "用户不存在");
         }
@@ -92,6 +99,27 @@ public class UserServiceImpl implements UserService {
         userMapper.updateById(user);
         log.info("用户资料更新成功: userId={}, name={}", user.getId(), user.getName());
         return UserDTO.fromEntity(user);
+    }
+
+    @Override
+    @Transactional
+    public void changePassword(String userId, String sessionId, ChangePasswordRequest request) {
+        String next = request.getNewPassword();
+        if (next.codePointCount(0, next.length()) < 12 || next.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new BusinessException("新密码至少 12 个字符，且不能超过 72 个 UTF-8 字节");
+        }
+        UserEntity user = userMapper.lockById(userId);
+        if (user == null || !sessions.isActive(sessionId, userId)) {
+            throw new BusinessException(401, "登录会话已失效，请重新登录");
+        }
+        if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
+            throw new BusinessException("当前密码不正确");
+        }
+        if (passwordEncoder.matches(next, user.getPassword())) {
+            throw new BusinessException("新密码不能与当前密码相同");
+        }
+        userMapper.updatePassword(userId, passwordEncoder.encode(next));
+        sessions.revokeAllForUser(userId);
     }
 
     @Override

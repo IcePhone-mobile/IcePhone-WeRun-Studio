@@ -2,6 +2,7 @@ package com.werun.icephone.controller;
 
 import com.werun.icephone.common.api.Result;
 import com.werun.icephone.common.security.UserContext;
+import com.werun.icephone.dto.user.ChangePasswordRequest;
 import com.werun.icephone.dto.user.UpdateProfileRequest;
 import com.werun.icephone.dto.user.UserDTO;
 import com.werun.icephone.service.UserService;
@@ -35,6 +36,14 @@ public class UserController {
         String userId = UserContext.getUserId();
         UserDTO user = userService.updateProfile(userId, request);
         return Result.success(user, "个人资料更新成功");
+    }
+
+    @Operation(summary = "校验当前密码并修改本人密码（撤销全部设备会话）")
+    @PutMapping("/password")
+    public Result<Void> changePassword(@Valid @RequestBody ChangePasswordRequest request) {
+        UserContext.CurrentUser user = UserContext.get();
+        userService.changePassword(user.getUserId(), user.getSessionId(), request);
+        return Result.success(null, "密码已重置，请重新登录");
     }
 
     @Operation(summary = "获取组织全体通讯录列表 (按角色与技术方向归类)")

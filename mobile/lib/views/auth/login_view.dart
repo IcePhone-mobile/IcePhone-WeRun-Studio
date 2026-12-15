@@ -228,7 +228,14 @@ class _LoginViewState extends State<LoginView> {
                                     }
                                   },
                                 ),
-                                const SizedBox(height: 24),
+                                const SizedBox(height: 12),
+                                Text(
+                                  '若忘记密码，请联系管理员重置',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
 
                                 // 登录按钮
                                 ElevatedButton(
