@@ -5,6 +5,7 @@ import 'package:icephone_mobile/viewmodels/chat_viewmodel.dart';
 import 'package:icephone_mobile/views/common/app_avatar.dart';
 import 'package:icephone_mobile/views/common/role_badge.dart';
 import 'package:icephone_mobile/views/profile/edit_profile_view.dart';
+import 'package:icephone_mobile/views/profile/change_password_dialog.dart';
 import 'package:provider/provider.dart';
 
 class ProfileView extends StatelessWidget {
@@ -157,6 +158,30 @@ class ProfileView extends StatelessWidget {
                           MaterialPageRoute(
                             builder: (_) => const EditProfileView(),
                           ),
+                        );
+                      },
+                    ),
+                    ListTile(
+                      leading: Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.primaryContainer,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(Icons.lock_outline, color: theme.colorScheme.primary, size: 22),
+                      ),
+                      title: const Text(
+                        '重置密码',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: authVm.isLoading ? null : () {
+                        authVm.clearError();
+                        showDialog<void>(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (_) => const ChangePasswordDialog(),
                         );
                       },
                     ),

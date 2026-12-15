@@ -21,18 +21,10 @@ spring:
       path: /h2-console
       settings:
         web-allow-others: true
-  sql:
-    init:
-      mode: always
-      schema-locations: classpath:db/schema.sql
-      data-locations: classpath:db/data.sql
-      encoding: UTF-8
-      continue-on-error: true
 
 mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
   global-config:
     db-config:
       id-type: assign_uuid
@@ -41,7 +33,6 @@ jwt:
   secret: ${JWT_SECRET:dev-only-local-jwt-secret-change-in-production}
   access-token-expire-seconds: 1800
   refresh-token-expire-seconds: 1209600
-  expire-seconds: 1800
 
 springdoc:
   swagger-ui:

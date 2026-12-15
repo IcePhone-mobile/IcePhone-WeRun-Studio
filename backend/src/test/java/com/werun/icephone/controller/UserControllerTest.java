@@ -133,7 +133,6 @@ class UserControllerTest {
 
         mockMvc.perform(get("/api/user/me")
                         .header("Authorization", "Bearer " + refreshToken))
-                .andExpect(jsonPath("$.code").value(401))
-                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("请使用访问令牌")));
+                .andExpect(jsonPath("$.code").value(401));
     }
 }

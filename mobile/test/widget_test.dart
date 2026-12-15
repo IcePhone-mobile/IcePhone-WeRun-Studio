@@ -22,6 +22,7 @@ void main() {
     // 默认启动进入登录注册页
     expect(find.text('账号登录'), findsOneWidget);
     expect(find.text('新成员注册'), findsOneWidget);
+    expect(find.text('若忘记密码，请联系管理员重置'), findsOneWidget);
 
     // 输入有效账号密码
     await tester.enterText(find.byType(TextFormField).first, '13800000001');

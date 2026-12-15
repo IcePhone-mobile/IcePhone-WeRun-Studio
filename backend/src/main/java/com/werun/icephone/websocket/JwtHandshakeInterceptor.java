@@ -1,6 +1,8 @@
 package com.werun.icephone.websocket;
 
+import com.auth0.jwt.interfaces.DecodedJWT;
 import com.werun.icephone.common.security.JwtUtils;
+import com.werun.icephone.service.AuthSessionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -19,7 +21,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class JwtHandshakeInterceptor implements HandshakeInterceptor {
 
-    private final JwtUtils jwtUtils;
+    private final AuthSessionService sessions;
 
     @Override
     public boolean beforeHandshake(ServerHttpRequest request,
@@ -51,10 +53,12 @@ public class JwtHandshakeInterceptor implements HandshakeInterceptor {
 
         // 3. 校验 Token 并提取用户 ID
         if (StringUtils.hasText(token)) {
-            String userId = jwtUtils.getUserId(token);
-            if (StringUtils.hasText(userId)) {
-                attributes.put("userId", userId);
-                log.info("WebSocket 握手鉴权成功: userId={}", userId);
+            DecodedJWT jwt = sessions.authenticateAccess(token);
+            if (jwt != null) {
+                attributes.put("userId", jwt.getSubject());
+                attributes.put("authSessionId", jwt.getClaim(JwtUtils.SESSION_ID).asString());
+                attributes.put("authExpiresAt", jwt.getExpiresAtAsInstant());
+                log.info("WebSocket 握手鉴权成功: userId={}", jwt.getSubject());
                 return true;
             }
         }

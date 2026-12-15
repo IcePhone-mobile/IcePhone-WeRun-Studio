@@ -50,14 +50,25 @@ IcePhone-WeRun-Studio/
 
 ## 4. 本地快速启动
 
+### 前置环境要求
+- **后端**：JDK 17+、Apache Maven 3.9+（本地开发默认内置 H2 内存库，无需提前安装 MySQL）
+- **移动端**：Flutter SDK（Dart `^3.13.1`）、Android SDK 36（真机/模拟器调试需具备 `compileSdk 36`）
+- **协作者首次拉库**：建议先启用项目提交规范钩子：
+  ```bash
+  git config core.hooksPath .githooks
+  ```
+
 ### 启动后端服务 (`backend/`)
-默认配置已适配本地开发与测试环境，支持 H2 内存数据库或本地 MySQL：
+默认激活 `dev` 配置（内置 H2 内存数据库 + Flyway 自动建表与种子数据），开箱即用：
 ```bash
 cd backend
 mvn spring-boot:run
 ```
 - 后端默认监听端口：`8088`
-- 连接生产/独立 MySQL 时，请通过环境变量传入 `MYSQL_HOST`、`MYSQL_USER`、`MYSQL_PWD` 与 `JWT_SECRET`。
+- 若需连接本地或生产 **MySQL 8.x**，请通过参数激活 `mysql` 配置并传入环境变量：
+  ```bash
+  SPRING_PROFILES_ACTIVE=mysql MYSQL_HOST=localhost MYSQL_USER=root MYSQL_PWD=您的密码 JWT_SECRET=自定义32位以上随机密钥 mvn spring-boot:run
+  ```
 
 ### 启动移动端客户端 (`mobile/`)
 `ApiClient` 默认自适应本地后端地址（Web/桌面端走 `http://localhost:8088`，Android 模拟器走 `http://10.0.2.2:8088`）：

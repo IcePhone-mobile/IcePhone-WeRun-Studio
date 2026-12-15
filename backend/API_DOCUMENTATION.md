@@ -19,11 +19,14 @@
 - [二、 身份认证模块 (`/api/auth`)](#二-身份认证模块-apiauth)
   - [2.1 手机号与密码登录](#21-手机号与密码登录)
   - [2.2 新成员注册](#22-新成员注册)
+  - [2.3 刷新当前会话](#23-刷新当前会话)
+  - [2.4 退出当前会话](#24-退出当前会话)
 - [三、 用户与通讯录模块 (`/api/user`)](#三-用户与通讯录模块-apiuser)
   - [3.1 获取当前登录用户资料](#31-获取当前登录用户资料)
   - [3.2 更新当前登录用户资料](#32-更新当前登录用户资料)
   - [3.3 获取组织全体通讯录列表](#33-获取组织全体通讯录列表)
   - [3.4 根据 ID 查询指定成员资料](#34-根据-id-查询指定成员资料)
+  - [3.5 重置本人密码](#35-重置本人密码)
 - [四、 即时通讯单聊模块 (`/api/chat`)](#四-即时通讯单聊模块-apichat)
   - [4.1 获取当前用户的最近会话列表](#41-获取当前用户的最近会话列表)
   - [4.2 分页拉取与指定联系人的历史聊天记录](#42-分页拉取与指定联系人的历史聊天记录)
@@ -73,13 +76,13 @@
 | :--- | :--- |
 | `200` | **成功**：业务逻辑执行成功 |
 | `400` | **参数错误**：字段缺失、格式不符合校验规则（手机号非法、密码长度不够等） |
-| `401` | **未授权**：未提供 Token、Token 已过期或签名非法 |
+| `401` | **未授权**：未提供 Token、Token 已过期、签名非法或会话已撤销 |
 | `403` | **无权限**：角色权限受限（如学生尝试访问教师管理操作） |
 | `404` | **未找到**：目标用户、会话或资源不存在 |
 | `500` | **系统业务错误**：服务器内部异常或数据库操作失败 |
 
 ### 1.3 身份鉴权机制 (JWT)
-除白名单接口（登录 `/api/auth/login`、注册 `/api/auth/register`、静态附件 `/uploads/**`、API文档）外，所有 HTTP 请求均须在请求头中携带 Bearer Token：
+除白名单接口（登录 `/api/auth/login`、注册 `/api/auth/register`、使用 Refresh Token 鉴权的 `/api/auth/refresh` 与 `/api/auth/logout`、静态附件 `/uploads/**`、API文档）外，所有 HTTP 请求均须在请求头中携带 Bearer Token：
 ```http
 Authorization: Bearer <您的JWT_Token>
 ```
@@ -134,7 +137,10 @@ Authorization: Bearer <您的JWT_Token>
   "code": 200,
   "message": "登录成功",
   "data": {
-    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token": "<与 accessToken 相同，兼容旧客户端>",
+    "accessToken": "<Access Token>",
+    "refreshToken": "<Refresh Token>",
+    "expiresIn": 1800,
     "user": {
       "id": "u_student_1",
       "phone": "13800000001",
@@ -188,6 +194,22 @@ Authorization: Bearer <您的JWT_Token>
   - `bio` (String, 选填)：个人简介
 - **响应体示例 (200 OK)**：
   返回已注册用户的完整资料与生成的 JWT Token（直接登录闭环）。
+
+---
+
+### 2.3 刷新当前会话
+
+- **路径**：`POST /api/auth/refresh`，无需 `Authorization` 头。
+- **请求**：`{"refreshToken":"<当前 Refresh Token>"}`。
+- **成功**：`data` 包含 `accessToken`、`refreshToken`、`expiresIn`（秒），客户端必须一并替换，不能并发或盲目自动重试同一个 Refresh Token。
+- **失效**：过期、撤销、错误类型或已使用的 Refresh Token 返回业务 `code: 401`。再次使用已经轮换的合法令牌会撤销该设备会话，不影响同账号其他设备。
+- **时限**：Access Token 默认 30 分钟；会话从登录起绝对有效期默认 14 天，刷新不延长该上限。升级前无会话 ID 的 Token 需要重新登录。
+
+### 2.4 退出当前会话
+
+- **路径**：`POST /api/auth/logout`。请求同刷新接口，即使 Access Token 已过期也可退出。
+- **成功**：`code: 200`，撤销该 Refresh Token 所属会话；重复请求或凭证已失效也返回成功，不透露会话是否存在。缺字段或字段格式不符返回校验错误。
+- **影响**：该会话的 Access Token 与 Refresh Token 均不能再通过验证。已连接的聊天 WebSocket 在下一次接收/推送时重新校验并关闭失效连接（关闭码 `1008`）；已进入业务处理的请求不回滚。
 
 ---
 
@@ -281,6 +303,15 @@ Authorization: Bearer <您的JWT_Token>
 - **鉴权要求**：需要 Token
 - **路径参数**：`id` (String, 必填) - 用户主键 ID，如 `u_student_2`
 - **响应体示例 (200 OK)**：返回该成员的公开资料。
+
+---
+
+### 3.5 重置本人密码
+
+- **路径**：`PUT /api/user/password`，需要 Bearer Access Token；账号由当前会话决定，不接收目标用户 ID。
+- **请求**：`{"currentPassword":"<当前密码>","newPassword":"<新密码>"}`。新密码至少 12 个字符，最多 72 个 UTF-8 字节，不能与当前密码相同。
+- **结果**：`code: 200` 表示密码已更新、该账号全部设备会话已撤销，客户端应清理本地登录态并使用新密码重新登录。参数无效或当前密码错误返回业务 `400`，不撤销会话；未登录或会话失效返回 `401`。
+- 此接口不是忘记密码找回接口，也不提供管理员重置功能。
 
 ---
 
@@ -463,7 +494,7 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 ```
 - 服务端 `JwtHandshakeInterceptor` 在握手阶段解析 Token：
   - 校验成功：绑定 `userId` 至会话并完成握手连接；
-  - 校验失败/无 Token：拒绝握手，返回 HTTP 401 Unauthorized。
+  - 校验失败/无有效 Access Token：拒绝握手，返回 HTTP 401 Unauthorized。
 
 ---
 

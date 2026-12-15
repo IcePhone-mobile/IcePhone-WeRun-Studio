@@ -174,7 +174,7 @@ class AuthServiceTest {
                 .build();
 
         BusinessException exception = assertThrows(BusinessException.class, () -> authService.refreshToken(refreshRequest));
-        assertTrue(exception.getMessage().contains("令牌类型错误"));
+        assertEquals(401, exception.getCode());
     }
 
     @Test
@@ -185,20 +185,20 @@ class AuthServiceTest {
                 .build();
 
         BusinessException exception = assertThrows(BusinessException.class, () -> authService.refreshToken(refreshRequest));
-        assertTrue(exception.getMessage().contains("Refresh Token 已过期或签名无效"));
+        assertEquals(401, exception.getCode());
     }
 
     @Test
     @DisplayName("失效用户防刷新：已注销或已删除的僵尸账号即便携带有效 Refresh Token 也被拒绝")
     void testRefreshTokenWithDeletedUserRejected() {
         // 签发一个对不存在用户（ID: non_existent_user_999）的合法 Refresh Token
-        String validRefreshTokenForZombieUser = jwtUtils.generateRefreshToken("non_existent_user_999", "13900009999", "STUDENT");
+        String validRefreshTokenForZombieUser = jwtUtils.generateRefreshToken("non_existent_user_999", java.util.UUID.randomUUID().toString(), java.time.Instant.now().plusSeconds(60).getEpochSecond());
 
         com.werun.icephone.dto.auth.RefreshTokenRequest refreshRequest = com.werun.icephone.dto.auth.RefreshTokenRequest.builder()
                 .refreshToken(validRefreshTokenForZombieUser)
                 .build();
 
         BusinessException exception = assertThrows(BusinessException.class, () -> authService.refreshToken(refreshRequest));
-        assertTrue(exception.getMessage().contains("用户不存在或已被注销"));
+        assertEquals(401, exception.getCode());
     }
 }

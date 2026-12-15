@@ -1,51 +1,40 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icephone_mobile/core/storage/app_preferences.dart';
+import 'package:icephone_mobile/core/storage/session_token_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('AppPreferences Dual-Token Persistence Tests', () {
-    setUp(() async {
-      SharedPreferences.setMockInitialValues({});
-      await AppPreferences.init();
-    });
-
-    test('saveTokens persists both access and refresh tokens correctly', () async {
-      final prefs = AppPreferences.instance;
-      await prefs.saveTokens(
-        accessToken: 'access_token_123',
-        refreshToken: 'refresh_token_456',
+  test(
+    'token pair and pending marker use one secure entry and can be removed',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      const store = SecureSessionTokenStore();
+      await store.write(
+        const SessionTokens('access', 'refresh', refreshPending: true),
       );
+      final tokens = await store.read();
+      expect(tokens?.access, 'access');
+      expect(tokens?.refresh, 'refresh');
+      expect(tokens?.refreshPending, isTrue);
+      await store.clear();
+      expect(await store.read(), isNull);
+    },
+  );
 
-      expect(prefs.getAccessToken(), 'access_token_123');
-      expect(prefs.getRefreshToken(), 'refresh_token_456');
-      expect(prefs.getToken(), 'access_token_123'); // backward-compatible
+  test('startup cleanup discards incompatible plaintext tokens but preserves preferences', () async {
+    SharedPreferences.setMockInitialValues({
+      'auth_token': 'legacy',
+      'auth_access_token': 'old_access',
+      'auth_refresh_token': 'old_refresh',
+      'last_login_phone': 'demo',
     });
-
-    test('clearTokens removes both tokens and legacy key', () async {
-      final prefs = AppPreferences.instance;
-      await prefs.saveTokens(
-        accessToken: 'access_token_123',
-        refreshToken: 'refresh_token_456',
-      );
-
-      await prefs.clearTokens();
-      expect(prefs.getAccessToken(), isNull);
-      expect(prefs.getRefreshToken(), isNull);
-      expect(prefs.getToken(), isNull);
-    });
-
-    test('saveAccessToken updates access token individually', () async {
-      final prefs = AppPreferences.instance;
-      await prefs.saveTokens(
-        accessToken: 'access_old',
-        refreshToken: 'refresh_keep',
-      );
-
-      await prefs.saveAccessToken('access_new');
-      expect(prefs.getAccessToken(), 'access_new');
-      expect(prefs.getRefreshToken(), 'refresh_keep');
-    });
+    final preferences = await AppPreferences.init();
+    await preferences.discardLegacyTokens();
+    final raw = await SharedPreferences.getInstance();
+    expect(raw.getKeys(), {'last_login_phone'});
+    expect(preferences.getLastPhone(), 'demo');
   });
 }

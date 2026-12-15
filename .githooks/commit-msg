@@ -1,0 +1,32 @@
+#!/bin/sh
+# Conventional Commits 校验钩子 (IcePhone / WeRun Studio)
+# 校验格式：<type>(<scope>): <subject> 或 <type>: <subject>
+
+MSG_FILE="$1"
+FIRST_LINE=$(head -n 1 "$MSG_FILE" | tr -d '\r')
+
+# 自动放行 Git 生成的 Merge / Revert 提交
+if echo "$FIRST_LINE" | grep -qE "^(Merge |Revert \")"; then
+  exit 0
+fi
+
+PATTERN="^(feat|fix|refactor|docs|style|test|chore|perf|ci|build|revert)(\([a-zA-Z0-9._/-]+\))?: .+"
+
+if ! echo "$FIRST_LINE" | grep -qE "$PATTERN"; then
+  echo "" >&2
+  echo "============================================================" >&2
+  echo "[Commit Hook 拦截] 提交信息不符合规范！" >&2
+  echo "当前提交信息: $FIRST_LINE" >&2
+  echo "" >&2
+  echo "请使用格式: <type>(<scope>): <subject> 或 <type>: <subject>" >&2
+  echo "允许的 type: feat | fix | refactor | docs | style | test | chore | perf | ci | build | revert" >&2
+  echo "示例:" >&2
+  echo "  feat(chat): support image preview in chat detail" >&2
+  echo "  fix: resolve unread badge count sync issue" >&2
+  echo "  docs: update AGENTS.md branch workflow rules" >&2
+  echo "============================================================" >&2
+  echo "" >&2
+  exit 1
+fi
+
+exit 0

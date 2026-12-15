@@ -1,46 +1,109 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:icephone_mobile/core/network/api_exception.dart';
-import 'package:icephone_mobile/core/storage/app_preferences.dart';
+import 'package:icephone_mobile/core/storage/session_token_store.dart';
 
-/// 全局 HTTP API 客户端封装
-/// 具备：统一 Header 管理、401 自动拦截、双 Token 静默刷新、并发防重互斥锁与请求重放队列机制
 class ApiClient {
-  static final ApiClient _instance = ApiClient._internal();
-  factory ApiClient() => _instance;
-  static ApiClient get instance => _instance;
+  static final ApiClient instance = ApiClient();
 
-  ApiClient._internal() {
-    _baseUrl = _resolveDefaultBaseUrl();
-  }
+  ApiClient({http.Client? httpClient, SessionTokenStore? tokenStore})
+    : _http = httpClient ?? http.Client(),
+      _store = tokenStore ?? const SecureSessionTokenStore();
 
-  late String _baseUrl;
-  String? _token;
-
-  /// 静默刷新并发互斥锁与挂起状态
-  bool _isRefreshing = false;
-  Completer<bool>? _refreshCompleter;
-
-  /// 当 Refresh Token 也过期或刷新彻底失败时的全局回调（通知 View 退出登录并跳转）
+  final http.Client _http;
+  final SessionTokenStore _store;
+  String _baseUrl = _resolveDefaultBaseUrl();
+  SessionTokens? _tokens;
+  int _generation = 0;
+  Future<void> _writes = Future.value();
+  Future<void>? _refresh;
   VoidCallback? onAuthExpired;
 
   String get baseUrl => _baseUrl;
-  String? get token => _token;
-  bool get isRefreshing => _isRefreshing;
+  String? get token => _tokens?.access;
+  int get sessionGeneration => _generation;
+
+  static const _changed = ApiException(409, '登录会话已切换');
+  static const _expired = ApiException(401, '登录凭证已失效，请重新登录');
+  static const _uncertain = ApiException(503, '暂时无法确认登录续期结果；如持续失败，请退出后重新登录');
+  static const _storageError = ApiException(500, '无法更新设备上的安全登录凭证');
+  static const _authTimeout = Duration(seconds: 8);
+  static const _apiTimeout = Duration(seconds: 15);
 
   void setBaseUrl(String url) {
     _baseUrl = url.endsWith('/') ? url.substring(0, url.length - 1) : url;
   }
 
-  void setToken(String? token) {
-    _token = token;
+  Future<void> restoreSession() async {
+    try {
+      _tokens = await _store.read();
+    } catch (_) {
+      // Never fall back to plaintext credentials if platform storage fails.
+      _tokens = null;
+    }
   }
 
-  void clearToken() {
-    _token = null;
+  Future<void> startSession(
+    SessionTokens tokens,
+    int expectedGeneration,
+  ) async {
+    _checkGeneration(expectedGeneration);
+    final generation = ++_generation;
+    _tokens = null;
+    _refresh = null;
+    await _persist(() => _store.write(tokens));
+    _checkGeneration(generation);
+    _tokens = tokens;
+  }
+
+  Future<void> clearLocalSession() => _detachSession();
+
+  Future<void> logout() async {
+    final tokens = _tokens;
+    final clear = _detachSession();
+    final remote = tokens == null
+        ? Future<void>.value()
+        : _revoke(tokens.refresh);
+    await Future.wait([clear, remote]);
+  }
+
+  Future<void> _revoke(String refresh) async {
+    try {
+      await _sendRequestWithRetry(
+        'POST',
+        '/api/auth/logout',
+        body: {'refreshToken': refresh},
+      );
+    } catch (_) {
+      throw const ApiException(503, '已退出此设备，但未能确认服务端撤销会话');
+    }
+  }
+
+  Future<void> _detachSession() {
+    ++_generation;
+    _tokens = null;
+    _refresh = null;
+    return _persist(_store.clear);
+  }
+
+  Future<void> _persist(Future<void> Function() operation) {
+    final next = _writes.then((_) async {
+      try {
+        await operation();
+      } catch (_) {
+        throw _storageError;
+      }
+    });
+    _writes = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
+  }
+
+  void _checkGeneration(int generation) {
+    if (generation != _generation) throw _changed;
   }
 
   /// 将相对路径 URL（如 /uploads/xxx.png）转换为当前宿主平台的绝对静态资源访问地址
@@ -67,17 +130,16 @@ class ApiClient {
     return 'http://localhost:8088';
   }
 
-  Map<String, String> _buildHeaders([Map<String, String>? extraHeaders]) {
+  Map<String, String> _buildHeaders(
+    String? access, [
+    Map<String, String>? extraHeaders,
+  ]) {
     final headers = <String, String>{
       'Content-Type': 'application/json; charset=UTF-8',
       'Accept': 'application/json',
     };
-    if (_token != null && _token!.isNotEmpty) {
-      headers['Authorization'] = 'Bearer $_token';
-    }
-    if (extraHeaders != null) {
-      headers.addAll(extraHeaders);
-    }
+    if (extraHeaders != null) headers.addAll(extraHeaders);
+    if (access != null) headers['Authorization'] = 'Bearer $access';
     return headers;
   }
 
@@ -91,172 +153,134 @@ class ApiClient {
     return Uri.parse(fullUrl).replace(queryParameters: stringParams);
   }
 
-  bool _isAuthEndpoint(String path) {
-    return path.startsWith('/api/auth/');
-  }
+  bool _isPublic(String path) => const {
+    '/api/auth/login',
+    '/api/auth/register',
+    '/api/auth/refresh',
+    '/api/auth/logout',
+  }.contains(path);
 
-  /// 执行底层 HTTP 请求并进行全局异常包装
-  Future<http.Response> _executeRaw(
-    String method,
-    String path, {
-    dynamic body,
-    Map<String, dynamic>? queryParams,
-    Map<String, String>? extraHeaders,
-  }) async {
-    try {
-      final uri = _buildUri(path, queryParams);
-      final headers = _buildHeaders(extraHeaders);
-      final encodedBody = body != null ? jsonEncode(body) : null;
-
-      switch (method.toUpperCase()) {
-        case 'GET':
-          return await http.get(uri, headers: headers);
-        case 'POST':
-          return await http.post(uri, headers: headers, body: encodedBody);
-        case 'PUT':
-          return await http.put(uri, headers: headers, body: encodedBody);
-        case 'DELETE':
-          return await http.delete(uri, headers: headers);
-        default:
-          throw UnsupportedError('不支持的 HTTP 请求方法: $method');
-      }
-    } on SocketException {
-      throw const ApiException(503, '无法连接到后端服务，请确认端口 8088 已启动');
-    } catch (e) {
-      if (e is ApiException) rethrow;
-      throw ApiException(500, '网络请求异常: $e');
-    }
-  }
-
-  /// 带有 401 拦截与无感静默刷新重放机制的统一请求入口
   Future<dynamic> _sendRequestWithRetry(
     String method,
     String path, {
     dynamic body,
     Map<String, dynamic>? queryParams,
     Map<String, String>? extraHeaders,
-  }) async {
-    // 1. 若当前已有其他请求正在触发刷新，且当前非 auth 接口，则先挂起等待新 Token 就绪
-    if (_isRefreshing && !_isAuthEndpoint(path)) {
-      await _waitForTokenRefresh();
-    }
-
-    try {
-      final response = await _executeRaw(
-        method,
-        path,
-        body: body,
-        queryParams: queryParams,
-        extraHeaders: extraHeaders,
+  }) {
+    Future<dynamic> send(String? access) async {
+      final request = http.Request(method, _buildUri(path, queryParams));
+      request.headers.addAll(_buildHeaders(access, extraHeaders));
+      if (body != null) request.body = jsonEncode(body);
+      final response = _send(request);
+      return _handleResponse(
+        await response.timeout(
+          _isPublic(path) ? _authTimeout : _apiTimeout,
+          onTimeout: () => throw const ApiException(503, '请求超时，请检查网络后重试'),
+        ),
       );
-      return _handleResponse(response);
+    }
+
+    return _isPublic(path) ? send(null) : _withSession(send);
+  }
+
+  Future<T> _withSession<T>(Future<T> Function(String access) send) async {
+    final generation = _generation;
+    await _refresh;
+    _checkGeneration(generation);
+    final sent = _tokens;
+    if (sent == null) throw _expired;
+
+    Future<T> run(String access) async {
+      final result = await send(access);
+      _checkGeneration(generation);
+      return result;
+    }
+
+    try {
+      return await run(sent.access);
     } on ApiException catch (e) {
-      // 2. 捕获 401 Unauthorized：且非认证相关端点（防止循环触发刷新死锁）
-      if (e.code == 401 && !_isAuthEndpoint(path)) {
-        final refreshSuccess = await _trySilentRefresh();
-        if (refreshSuccess) {
-          // 3. 刷新成功后，使用全新的 Access Token 重新执行原请求 (Replay)
-          final retryResponse = await _executeRaw(
-            method,
-            path,
-            body: body,
-            queryParams: queryParams,
-            extraHeaders: extraHeaders,
-          );
-          return _handleResponse(retryResponse);
+      _checkGeneration(generation);
+      if (e.code != 401) rethrow;
+      await (_refresh ??
+          (identical(_tokens, sent) ? _refreshOnce(sent, generation) : null));
+      _checkGeneration(generation);
+      final next = _tokens;
+      if (next == null || next.refreshPending) throw _uncertain;
+      try {
+        return await run(next.access);
+      } on ApiException catch (e) {
+        if (e.code == 401 &&
+            generation == _generation &&
+            identical(next, _tokens)) {
+          await _expire(generation);
         }
+        rethrow;
       }
-      rethrow;
     }
   }
 
-  /// 挂起等待进行中的 Token 刷新完成
-  Future<bool> _waitForTokenRefresh() async {
-    if (!_isRefreshing || _refreshCompleter == null) return true;
-    try {
-      return await _refreshCompleter!.future;
-    } catch (_) {
-      return false;
-    }
+  Future<void> _refreshOnce(SessionTokens sent, int generation) {
+    final operation = _rotate(sent, generation);
+    _refresh = operation;
+    return operation.whenComplete(() {
+      if (identical(_refresh, operation)) _refresh = null;
+    });
   }
 
-  /// 尝试执行双 Token 静默刷新（具备互斥锁与并发防重保护）
-  Future<bool> _trySilentRefresh() async {
-    // 并发防重：若已有刷新任务在进行，直接复用等待其结果即可
-    if (_isRefreshing) {
-      return await _waitForTokenRefresh();
-    }
+  Future<void> _rotate(SessionTokens sent, int generation) async {
+    if (sent.refreshPending) throw _uncertain;
+    final pending = SessionTokens(
+      sent.access,
+      sent.refresh,
+      refreshPending: true,
+    );
+    // Persist before sending, so restarting after a lost reply still cannot replay the token.
+    await _persist(() => _store.write(pending));
+    _checkGeneration(generation);
+    _tokens = pending;
 
-    _isRefreshing = true;
-    final completer = Completer<bool>();
-    _refreshCompleter = completer;
-
+    Object? data;
     try {
-      final refreshToken = AppPreferences.isInitialized
-          ? AppPreferences.instance.getRefreshToken()
-          : null;
+      data = await _sendRequestWithRetry(
+        'POST',
+        '/api/auth/refresh',
+        body: {'refreshToken': sent.refresh},
+      );
+    } on ApiException catch (e) {
+      _checkGeneration(generation);
+      if (e.code == 401) await _expire(generation);
+      throw _uncertain;
+    }
+    _checkGeneration(generation);
+    final SessionTokens rotated;
+    try {
+      rotated = SessionTokens.fromResponse(data);
+    } on FormatException {
+      throw _uncertain;
+    }
+    await _persist(() => _store.write(rotated));
+    _checkGeneration(generation);
+    _tokens = rotated;
+  }
 
-      if (refreshToken == null || refreshToken.isEmpty) {
-        _handleAuthExpired();
-        completer.complete(false);
-        return false;
-      }
-
-      // 发起刷新请求（独立调用 http.post，禁止附加旧 Authorization Header，防止被安全网关死锁）
-      final uri = _buildUri('/api/auth/refresh');
-      final response = await http.post(
-        uri,
-        headers: {
-          'Content-Type': 'application/json; charset=UTF-8',
-          'Accept': 'application/json',
-        },
-        body: jsonEncode({'refreshToken': refreshToken}),
-      ).timeout(const Duration(seconds: 10));
-
-      final responseBody = utf8.decode(response.bodyBytes);
-      final json = jsonDecode(responseBody) as Map<String, dynamic>;
-      final code = json['code'] as int? ?? response.statusCode;
-
-      if (code == 200 && json['data'] != null) {
-        final data = json['data'] as Map<String, dynamic>;
-        final newAccessToken = data['accessToken'] as String?;
-        final newRefreshToken = data['refreshToken'] as String?;
-
-        if (newAccessToken != null && newAccessToken.isNotEmpty) {
-          _token = newAccessToken;
-          if (AppPreferences.isInitialized) {
-            await AppPreferences.instance.saveTokens(
-              accessToken: newAccessToken,
-              refreshToken: (newRefreshToken != null && newRefreshToken.isNotEmpty)
-                  ? newRefreshToken
-                  : refreshToken,
-            );
-          }
-          completer.complete(true);
-          return true;
-        }
-      }
-
-      // 刷新失败（Refresh Token 也过期或被服务端废除）
-      _handleAuthExpired();
-      completer.complete(false);
-      return false;
-    } catch (e) {
-      completer.complete(false);
-      return false;
+  Future<Never> _expire(int generation) async {
+    _checkGeneration(generation);
+    final clearing = _detachSession();
+    final detachedGeneration = _generation;
+    try {
+      await clearing;
     } finally {
-      _isRefreshing = false;
-      _refreshCompleter = null;
+      if (detachedGeneration == _generation) onAuthExpired?.call();
     }
+    throw _expired;
   }
 
-  void _handleAuthExpired() {
-    _token = null;
-    if (AppPreferences.isInitialized) {
-      AppPreferences.instance.clearTokens();
-      AppPreferences.instance.clearCurrentUser();
+  Future<http.Response> _send(http.BaseRequest request) async {
+    try {
+      return await http.Response.fromStream(await _http.send(request));
+    } catch (_) {
+      throw const ApiException(503, '无法连接到服务器，请检查网络');
     }
-    onAuthExpired?.call();
   }
 
   Future<dynamic> get(
@@ -311,92 +335,52 @@ class ApiClient {
     );
   }
 
-  /// 真实文件/图片上传 (多部件表单 Multipart/form-data)
   Future<Map<String, dynamic>> uploadMultipartFile(
     String path,
     String filePath, {
     String fieldName = 'file',
     String? customFileName,
-  }) async {
-    if (_isRefreshing) {
-      await _waitForTokenRefresh();
-    }
-
-    try {
-      final uri = _buildUri(path);
-      final request = http.MultipartRequest('POST', uri);
-      if (_token != null && _token!.isNotEmpty) {
-        request.headers['Authorization'] = 'Bearer $_token';
-      }
+  }) {
+    return _withSession((access) async {
+      final request = http.MultipartRequest('POST', _buildUri(path));
+      request.headers['Authorization'] = 'Bearer $access';
       request.headers['Accept'] = 'application/json';
-
-      final multipartFile = await http.MultipartFile.fromPath(
-        fieldName,
-        filePath,
-        filename: customFileName,
-      );
-      request.files.add(multipartFile);
-
-      final streamedResponse = await request.send();
-      final response = await http.Response.fromStream(streamedResponse);
-
-      // 401 自动无感静默刷新并重试一次
-      if (response.statusCode == 401) {
-        final refreshed = await _trySilentRefresh();
-        if (refreshed) {
-          final retryRequest = http.MultipartRequest('POST', uri);
-          if (_token != null && _token!.isNotEmpty) {
-            retryRequest.headers['Authorization'] = 'Bearer $_token';
-          }
-          retryRequest.headers['Accept'] = 'application/json';
-          final retryFile = await http.MultipartFile.fromPath(
+      try {
+        request.files.add(
+          await http.MultipartFile.fromPath(
             fieldName,
             filePath,
             filename: customFileName,
-          );
-          retryRequest.files.add(retryFile);
-          final retryStreamed = await retryRequest.send();
-          final retryResp = await http.Response.fromStream(retryStreamed);
-          final retryData = _handleResponse(retryResp);
-          if (retryData is Map<String, dynamic>) {
-            return retryData;
-          }
-          return <String, dynamic>{};
-        }
+          ),
+        );
+      } on FileSystemException {
+        throw const ApiException(400, '无法读取待上传的文件');
       }
-
-      final data = _handleResponse(response);
-      if (data is Map<String, dynamic>) {
-        return data;
-      }
-      return <String, dynamic>{};
-    } on SocketException {
-      throw const ApiException(503, '无法连接到文件服务器，请确认端口 8088 已启动');
-    } catch (e) {
-      if (e is ApiException) rethrow;
-      throw ApiException(500, '文件上传失败: $e');
-    }
+      final data = _handleResponse(await _send(request));
+      return data is Map<String, dynamic> ? data : <String, dynamic>{};
+    });
   }
 
   dynamic _handleResponse(http.Response response) {
-    final responseBody = utf8.decode(response.bodyBytes);
-    Map<String, dynamic> json;
+    final status = response.statusCode;
+    if (status == 401) throw _expired;
+    if (status >= 500) throw const ApiException(503, '服务器暂不可用，请稍后再试');
+    Object? decoded;
     try {
-      json = jsonDecode(responseBody) as Map<String, dynamic>;
-    } catch (_) {
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        return responseBody;
-      }
-      throw ApiException(response.statusCode, '服务端响应非 JSON: $responseBody');
+      decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    } on FormatException {
+      throw const ApiException(502, '服务器响应格式无效');
     }
-
-    final code = json['code'] as int? ?? response.statusCode;
-    final message = json['message'] as String? ?? '操作失败';
-
-    if (code == 200) {
-      return json['data'];
-    } else {
-      throw ApiException(code, message);
+    if (decoded is! Map<String, dynamic>) {
+      throw const ApiException(502, '服务器响应格式无效');
     }
+    final code = decoded['code'] is int ? decoded['code'] as int : status;
+    if (code != 200 || status < 200 || status >= 300) {
+      throw ApiException(
+        code == 200 ? status : code,
+        decoded['message'] is String ? decoded['message'] as String : '操作失败',
+      );
+    }
+    return decoded['data'];
   }
 }

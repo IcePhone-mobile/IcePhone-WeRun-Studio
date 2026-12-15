@@ -2,12 +2,16 @@ package com.werun.icephone.websocket;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.werun.icephone.dto.chat.WsChatPacket;
+import com.werun.icephone.service.AuthSessionService;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.web.socket.CloseStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
@@ -15,8 +19,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Component
+@RequiredArgsConstructor
 public class WebSocketSessionManager {
 
+    private final AuthSessionService authSessions;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /**
@@ -61,7 +67,24 @@ public class WebSocketSessionManager {
      */
     public boolean isUserOnline(String userId) {
         Set<WebSocketSession> sessions = userSessions.get(userId);
-        return sessions != null && !sessions.isEmpty();
+        return sessions != null && sessions.stream().anyMatch(this::checkAuthorization);
+    }
+
+    public boolean checkAuthorization(WebSocketSession session) {
+        if (!session.isOpen()) return false;
+        Instant expiresAt = (Instant) session.getAttributes().get("authExpiresAt");
+        String sid = (String) session.getAttributes().get("authSessionId");
+        String userId = (String) session.getAttributes().get("userId");
+        if (expiresAt != null && expiresAt.isAfter(Instant.now()) && authSessions.isActive(sid, userId)) {
+            return true;
+        }
+        removeSession(session);
+        try {
+            session.close(CloseStatus.POLICY_VIOLATION.withReason("Authentication expired"));
+        } catch (IOException e) {
+            log.debug("关闭失效 WebSocket 失败: sessionId={}", session.getId());
+        }
+        return false;
     }
 
     /**
@@ -84,7 +107,7 @@ public class WebSocketSessionManager {
      * 向指定 Session 单发信令包
      */
     public void sendPacket(WebSocketSession session, WsChatPacket packet) {
-        if (session == null || !session.isOpen()) {
+        if (session == null || !checkAuthorization(session)) {
             return;
         }
         try {

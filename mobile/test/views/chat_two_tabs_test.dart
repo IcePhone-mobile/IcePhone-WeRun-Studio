@@ -256,6 +256,7 @@ void main() {
       // 模拟用户2（林嘉怡）登录
       final switchFuture = authVm.switchUser(user2.id);
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
       await switchFuture;
 
       // 关键断言：在首帧渲染（尚未完成异步网络拉取）时，绝不展示用户1的残留会话

@@ -3,6 +3,8 @@ package com.werun.icephone.service;
 import com.werun.icephone.dto.auth.AuthResponse;
 import com.werun.icephone.dto.auth.LoginRequest;
 import com.werun.icephone.dto.auth.RegisterRequest;
+import com.werun.icephone.dto.auth.RefreshTokenRequest;
+import com.werun.icephone.dto.auth.TokenRefreshResponse;
 
 public interface AuthService {
 
@@ -19,6 +21,8 @@ public interface AuthService {
     /**
      * 双 Token 刷新：使用长效 Refresh Token 换取新短效 Access Token
      */
-    com.werun.icephone.dto.auth.TokenRefreshResponse refreshToken(com.werun.icephone.dto.auth.RefreshTokenRequest request);
+    TokenRefreshResponse refreshToken(RefreshTokenRequest request);
+
+    void logout(RefreshTokenRequest request);
 }
 
