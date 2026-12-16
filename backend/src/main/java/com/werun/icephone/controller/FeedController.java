@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.Map;
 
-@Tag(name = "组织动态社区模块", description = "动态广场流、图文发布、点赞与多级评论、教师删帖管控")
+@Tag(name = "组织动态社区模块", description = "动态广场流、图文发布、点赞与多级评论、教师删帖与置顶管控")
 @RestController
 @RequestMapping("/api/feed")
 @RequiredArgsConstructor
@@ -84,6 +84,22 @@ public class FeedController {
     public Result<List<CommentDTO>> getComments(@PathVariable("id") String id) {
         List<CommentDTO> comments = feedService.getCommentsByPostId(id);
         return Result.success(comments);
+    }
+
+    @Operation(summary = "置顶动态 (仅教师具备权限，重复操作幂等)")
+    @PostMapping("/posts/{id}/pin")
+    public Result<PostDTO> pinPost(@PathVariable("id") String id) {
+        String currentUserId = UserContext.getUserId();
+        PostDTO post = feedService.pinPost(id, currentUserId);
+        return Result.success(post, "动态置顶成功");
+    }
+
+    @Operation(summary = "取消置顶动态 (仅教师具备权限，重复操作幂等)")
+    @DeleteMapping("/posts/{id}/pin")
+    public Result<PostDTO> unpinPost(@PathVariable("id") String id) {
+        String currentUserId = UserContext.getUserId();
+        PostDTO post = feedService.unpinPost(id, currentUserId);
+        return Result.success(post, "动态取消置顶成功");
     }
 
     @Operation(summary = "删除动态 (仅教师具备权限，级联清理点赞与评论)")

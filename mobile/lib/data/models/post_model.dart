@@ -12,6 +12,8 @@ class PostModel {
   final int likeCount;
   final bool isLiked;
   final int commentCount;
+  final bool isPinned;
+  final DateTime? pinnedAt;
   final DateTime createdAt;
 
   const PostModel({
@@ -26,6 +28,8 @@ class PostModel {
     this.likeCount = 0,
     this.isLiked = false,
     this.commentCount = 0,
+    this.isPinned = false,
+    this.pinnedAt,
     required this.createdAt,
   });
 
@@ -41,6 +45,9 @@ class PostModel {
     int? likeCount,
     bool? isLiked,
     int? commentCount,
+    bool? isPinned,
+    DateTime? pinnedAt,
+    bool clearPinnedAt = false,
     DateTime? createdAt,
   }) {
     return PostModel(
@@ -55,6 +62,8 @@ class PostModel {
       likeCount: likeCount ?? this.likeCount,
       isLiked: isLiked ?? this.isLiked,
       commentCount: commentCount ?? this.commentCount,
+      isPinned: isPinned ?? this.isPinned,
+      pinnedAt: clearPinnedAt ? null : (pinnedAt ?? this.pinnedAt),
       createdAt: createdAt ?? this.createdAt,
     );
   }
@@ -84,6 +93,16 @@ class PostModel {
       parsedTime = DateTime.now();
     }
 
+    DateTime? parsedPinnedAt;
+    final rawPinnedAt = json['pinnedAt'];
+    if (rawPinnedAt != null) {
+      try {
+        parsedPinnedAt = DateTime.parse(rawPinnedAt.toString());
+      } catch (_) {
+        parsedPinnedAt = null;
+      }
+    }
+
     return PostModel(
       id: json['id'] as String? ?? '',
       authorId: json['authorId'] as String? ?? '',
@@ -96,6 +115,8 @@ class PostModel {
       likeCount: (json['likeCount'] as num?)?.toInt() ?? 0,
       isLiked: json['isLiked'] as bool? ?? false,
       commentCount: (json['commentCount'] as num?)?.toInt() ?? 0,
+      isPinned: json['isPinned'] == true || json['isPinned'] == 1,
+      pinnedAt: parsedPinnedAt,
       createdAt: parsedTime,
     );
   }

@@ -1,16 +1,33 @@
+import 'package:icephone_mobile/core/network/api_exception.dart';
 import 'package:icephone_mobile/data/mock/mock_data.dart';
 import 'package:icephone_mobile/data/models/comment_model.dart';
 import 'package:icephone_mobile/data/models/post_model.dart';
 import 'package:icephone_mobile/data/repositories/feed_repository.dart';
 
 class MockFeedRepository implements IFeedRepository {
+  static const int _maxPinnedCount = 5;
+
   final List<PostModel> _posts = List.from(MockData.initialPosts);
   final List<CommentModel> _comments = List.from(MockData.initialComments);
+
+  int _comparePosts(PostModel a, PostModel b) {
+    if (a.isPinned != b.isPinned) {
+      return a.isPinned ? -1 : 1;
+    }
+    if (a.isPinned) {
+      final pinCompare =
+          (b.pinnedAt ?? b.createdAt).compareTo(a.pinnedAt ?? a.createdAt);
+      if (pinCompare != 0) return pinCompare;
+    }
+    final createCompare = b.createdAt.compareTo(a.createdAt);
+    if (createCompare != 0) return createCompare;
+    return b.id.compareTo(a.id);
+  }
 
   @override
   Future<List<PostModel>> getPosts() async {
     await Future.delayed(const Duration(milliseconds: 60));
-    _posts.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    _posts.sort(_comparePosts);
     return List.unmodifiable(_posts);
   }
 
@@ -67,6 +84,51 @@ class MockFeedRepository implements IFeedRepository {
     _posts.removeWhere((p) => p.id == postId);
     _comments.removeWhere((c) => c.postId == postId);
     return true;
+  }
+
+  @override
+  Future<PostModel> pinPost(String postId) async {
+    await Future.delayed(const Duration(milliseconds: 60));
+    final index = _posts.indexWhere((p) => p.id == postId);
+    if (index == -1) {
+      throw const ApiException(404, '动态不存在或已被删除');
+    }
+
+    final old = _posts[index];
+    if (old.isPinned) return old;
+
+    final pinnedCount = _posts.where((p) => p.isPinned).length;
+    if (pinnedCount >= _maxPinnedCount) {
+      throw ApiException(400, '最多只能置顶 $_maxPinnedCount 条动态');
+    }
+
+    final updated = old.copyWith(
+      isPinned: true,
+      pinnedAt: DateTime.now(),
+    );
+    _posts[index] = updated;
+    _posts.sort(_comparePosts);
+    return updated;
+  }
+
+  @override
+  Future<PostModel> unpinPost(String postId) async {
+    await Future.delayed(const Duration(milliseconds: 60));
+    final index = _posts.indexWhere((p) => p.id == postId);
+    if (index == -1) {
+      throw const ApiException(404, '动态不存在或已被删除');
+    }
+
+    final old = _posts[index];
+    if (!old.isPinned) return old;
+
+    final updated = old.copyWith(
+      isPinned: false,
+      clearPinnedAt: true,
+    );
+    _posts[index] = updated;
+    _posts.sort(_comparePosts);
+    return updated;
   }
 
   @override

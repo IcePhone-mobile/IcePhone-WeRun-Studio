@@ -49,6 +49,7 @@
   - [6.5 对动态发表评论 (支持多级评论)](#65-对动态发表评论-支持多级评论)
   - [6.6 获取指定动态的评论列表](#66-获取指定动态的评论列表)
   - [6.7 删除动态 (教师端专属权限)](#67-删除动态-教师端专属权限)
+  - [6.8 置顶 / 取消置顶动态 (教师端专属权限)](#68-置顶--取消置顶动态-教师端专属权限)
 - [七、 教师端数据看板模块 (`/api/stats`)](#七-教师端数据看板模块-apistats)
   - [7.1 获取学生月度发帖排行榜与互动明细](#71-获取学生月度发帖排行榜与互动明细)
   - [7.2 获取数据看板宏观总览指标](#72-获取数据看板宏观总览指标)
@@ -619,6 +620,7 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
   | `page` | `int` | 否 | 1 | 页码，从 1 开始 |
   | `size` | `int` | 否 | 20 | 每页条数 (建议 10~50) |
   | `authorId` | `string` | 否 | 无 | 按指定作者筛选 (用于穿透查看某位学生所发全部动态) |
+- **列表排序规则**：置顶动态优先，多条置顶动态按置顶时间倒序；普通动态按发布时间倒序；分页后仍保持该全局顺序。
 - **响应示例**：
 ```json
 {
@@ -640,6 +642,8 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
         ],
         "likeCount": 16,
         "isLiked": true,
+        "isPinned": false,
+        "pinnedAt": null,
         "commentCount": 2,
         "createdAt": "2026-10-18T14:00:00"
       }
@@ -677,6 +681,8 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
     ],
     "likeCount": 16,
     "isLiked": true,
+    "isPinned": false,
+    "pinnedAt": null,
     "commentCount": 2,
     "createdAt": "2026-10-18T14:00:00"
   },
@@ -830,6 +836,35 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
   "code": 200,
   "message": "动态删除成功",
   "data": null,
+  "timestamp": 1729240000000
+}
+```
+
+---
+
+### 6.8 置顶 / 取消置顶动态 (教师端专属权限)
+
+- **置顶请求**：`POST /api/feed/posts/{id}/pin`
+- **取消置顶请求**：`DELETE /api/feed/posts/{id}/pin`
+- **安全要求**：需要 Bearer Token，服务端以数据库 `sys_user.role` 为准校验 `TEACHER` 角色；学生调用返回 `{"code": 403, "message": "仅教师具备置顶动态权限"}`。
+- **幂等规则**：
+  - 已置顶动态重复置顶返回成功，不刷新原置顶时间；
+  - 未置顶动态重复取消置顶返回成功。
+- **数量上限**：默认最多置顶 5 条，通过 `feed.pin.max-count` 配置，超过上限返回 `{"code": 400, "message": "最多只能置顶 5 条动态"}`。
+- **异常返回**：未登录 code 401；非教师 code 403；动态不存在或已删除 code 404；超过置顶数量上限 code 400。
+- **并发控制**：通过 `feed_pin_guard` 单行锁串行化置顶、取消置顶和删帖事务。
+- **事务行为**：删除已置顶动态时，置顶字段随动态行一并清除，置顶数量自动释放。
+- **响应示例**：
+
+```json
+{
+  "code": 200,
+  "message": "动态置顶成功",
+  "data": {
+    "id": "post_4",
+    "isPinned": true,
+    "pinnedAt": "2026-12-16T20:45:00"
+  },
   "timestamp": 1729240000000
 }
 ```

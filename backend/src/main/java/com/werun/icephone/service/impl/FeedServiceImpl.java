@@ -1,6 +1,7 @@
 package com.werun.icephone.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -21,11 +22,13 @@ import com.werun.icephone.mapper.UserMapper;
 import com.werun.icephone.service.FeedService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -47,6 +50,9 @@ public class FeedServiceImpl implements FeedService {
     private final UserMapper userMapper;
     private final ObjectMapper objectMapper;
 
+    @Value("${feed.pin.max-count:5}")
+    private int maxPinnedCount;
+
     @Override
     public IPage<PostDTO> getPosts(int page, int size, String authorId, String currentUserId) {
         Page<PostEntity> pageParam = new Page<>(page, size);
@@ -54,7 +60,11 @@ public class FeedServiceImpl implements FeedService {
         if (StringUtils.hasText(authorId)) {
             queryWrapper.eq(PostEntity::getAuthorId, authorId);
         }
-        queryWrapper.orderByDesc(PostEntity::getCreateTime);
+
+        queryWrapper.orderByDesc(PostEntity::getIsPinned)
+                .orderByDesc(PostEntity::getPinTime)
+                .orderByDesc(PostEntity::getCreateTime)
+                .orderByDesc(PostEntity::getId);
 
         IPage<PostEntity> entityPage = postMapper.selectPage(pageParam, queryWrapper);
         List<PostEntity> posts = entityPage.getRecords();
@@ -136,6 +146,7 @@ public class FeedServiceImpl implements FeedService {
                 .authorId(authorId)
                 .content(request.getContent().trim())
                 .imagesJson(imagesJson)
+                .isPinned(0)
                 .likeCount(0)
                 .commentCount(0)
                 .build();
@@ -250,11 +261,69 @@ public class FeedServiceImpl implements FeedService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void deletePost(String postId, String currentUserId) {
-        UserEntity currentUser = userMapper.selectById(currentUserId);
-        if (currentUser == null || !"TEACHER".equalsIgnoreCase(currentUser.getRole())) {
-            throw new BusinessException(403, "仅教师具备删除动态权限");
+    public PostDTO pinPost(String postId, String currentUserId) {
+        // 必须先拿锁再进行任何查询，避免 MySQL REPEATABLE READ 建立旧快照
+        postMapper.lockPinGuard();
+        requireTeacher(currentUserId, "仅教师具备置顶动态权限");
+
+        PostEntity post = postMapper.selectById(postId);
+        if (post == null) {
+            throw new BusinessException(404, "动态不存在或已被删除");
         }
+
+        // 重复置顶幂等：不刷新原置顶时间
+        if (post.getIsPinned() != null && post.getIsPinned() == 1) {
+            return getPostById(postId, currentUserId);
+        }
+
+        Long pinnedCount = postMapper.selectCount(
+                new LambdaQueryWrapper<PostEntity>().eq(PostEntity::getIsPinned, 1)
+        );
+        if (pinnedCount != null && pinnedCount >= maxPinnedCount) {
+            throw new BusinessException(400, "最多只能置顶 " + maxPinnedCount + " 条动态");
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        postMapper.update(null, new LambdaUpdateWrapper<PostEntity>()
+                .eq(PostEntity::getId, postId)
+                .set(PostEntity::getIsPinned, 1)
+                .set(PostEntity::getPinTime, now)
+                .set(PostEntity::getPinnedBy, currentUserId));
+
+        return getPostById(postId, currentUserId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public PostDTO unpinPost(String postId, String currentUserId) {
+        // 必须先拿锁再进行任何查询
+        postMapper.lockPinGuard();
+        requireTeacher(currentUserId, "仅教师具备取消置顶动态权限");
+
+        PostEntity post = postMapper.selectById(postId);
+        if (post == null) {
+            throw new BusinessException(404, "动态不存在或已被删除");
+        }
+
+        // 重复取消置顶幂等
+        if (post.getIsPinned() == null || post.getIsPinned() == 0) {
+            return getPostById(postId, currentUserId);
+        }
+
+        postMapper.update(null, new LambdaUpdateWrapper<PostEntity>()
+                .eq(PostEntity::getId, postId)
+                .set(PostEntity::getIsPinned, 0)
+                .set(PostEntity::getPinTime, null)
+                .set(PostEntity::getPinnedBy, null));
+
+        return getPostById(postId, currentUserId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deletePost(String postId, String currentUserId) {
+        postMapper.lockPinGuard();
+        UserEntity currentUser = requireTeacher(currentUserId, "仅教师具备删除动态权限");
 
         PostEntity post = postMapper.selectById(postId);
         if (post == null) {
@@ -266,6 +335,14 @@ public class FeedServiceImpl implements FeedService {
         postLikeMapper.delete(new LambdaQueryWrapper<PostLikeEntity>().eq(PostLikeEntity::getPostId, postId));
         postMapper.deleteById(postId);
         log.info("教师 [{}] 删除了动态 [{}] 及其关联的全部点赞与评论记录", currentUser.getName(), postId);
+    }
+
+    private UserEntity requireTeacher(String userId, String errorMessage) {
+        UserEntity user = userMapper.selectById(userId);
+        if (user == null || !"TEACHER".equalsIgnoreCase(user.getRole())) {
+            throw new BusinessException(403, errorMessage);
+        }
+        return user;
     }
 
     private PostDTO convertToPostDTO(PostEntity post, UserEntity author, boolean isLiked) {
@@ -303,6 +380,8 @@ public class FeedServiceImpl implements FeedService {
                 .department(department)
                 .content(post.getContent())
                 .images(images)
+                .isPinned(post.getIsPinned() != null && post.getIsPinned() == 1)
+                .pinnedAt(post.getPinTime())
                 .likeCount(post.getLikeCount() != null ? post.getLikeCount() : 0)
                 .isLiked(isLiked)
                 .commentCount(post.getCommentCount() != null ? post.getCommentCount() : 0)
