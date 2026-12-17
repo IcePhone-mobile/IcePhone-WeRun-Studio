@@ -25,4 +25,7 @@ abstract class IChatRepository {
 
   /// 标记消息为已读
   Future<void> markAsRead(String currentUserId, String partnerId);
+
+  /// 清空与指定联系人的聊天记录（服务端数据库 + 本地 SQLite 缓存）
+  Future<void> clearChatHistory(String currentUserId, String partnerId);
 }

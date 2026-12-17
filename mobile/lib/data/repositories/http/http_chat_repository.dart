@@ -297,6 +297,18 @@ class HttpChatRepository implements IChatRepository {
     } catch (_) {}
   }
 
+  @override
+  Future<void> clearChatHistory(String currentUserId, String partnerId) async {
+    // 1. 删除服务端数据库中的双向消息明细与会话索引
+    await _client.delete('/api/chat/conversation/$partnerId');
+
+    // 2. 同步清理本地 SQLite 离线缓存
+    if (LocalChatDb.instance.isInitialized) {
+      await LocalChatDb.instance.deleteMessages(currentUserId, partnerId);
+      await LocalChatDb.instance.deleteConversation(currentUserId, partnerId);
+    }
+  }
+
   void dispose() {
     _disconnectWebSocket();
     _messageStreamController.close();
