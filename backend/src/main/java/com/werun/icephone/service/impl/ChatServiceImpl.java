@@ -260,4 +260,27 @@ public class ChatServiceImpl implements ChatService {
         );
         return count != null ? count.intValue() : 0;
     }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void clearChatHistory(String currentUserId, String partnerId) {
+        // 1. 删除双方之间的全部消息明细 (双向)
+        messageMapper.delete(
+                new LambdaQueryWrapper<MessageEntity>()
+                        .and(qw -> qw
+                                .nested(n -> n.eq(MessageEntity::getSenderId, currentUserId)
+                                        .eq(MessageEntity::getReceiverId, partnerId))
+                                .or(n -> n.eq(MessageEntity::getSenderId, partnerId)
+                                        .eq(MessageEntity::getReceiverId, currentUserId))
+                        )
+        );
+
+        // 2. 删除双方各自的会话索引记录，避免聊天记录清空后仍残留在“最近会话”中
+        conversationMapper.deleteBatchIds(Arrays.asList(
+                "conv_" + currentUserId + "_" + partnerId,
+                "conv_" + partnerId + "_" + currentUserId
+        ));
+
+        log.info("聊天记录已清空: userId={}, peerId={}", currentUserId, partnerId);
+    }
 }

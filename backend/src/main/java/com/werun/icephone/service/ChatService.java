@@ -32,4 +32,10 @@ public interface ChatService {
      * 获取当前用户的未读消息总数
      */
     int getTotalUnreadCount(String currentUserId);
+
+    /**
+     * 清空当前用户与指定联系人的聊天记录
+     * (同时删除双方的消息明细与双方的会话索引记录)
+     */
+    void clearChatHistory(String currentUserId, String partnerId);
 }
