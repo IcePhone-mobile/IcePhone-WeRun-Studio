@@ -39,10 +39,18 @@ public class WebSocketSessionManager {
      * 注册客户端会话
      */
     public void registerSession(String userId, WebSocketSession session) {
-        userSessions.computeIfAbsent(userId, k -> Collections.newSetFromMap(new ConcurrentHashMap<>())).add(session);
+        // Adding the session and removing the empty user bucket must be atomic, otherwise a
+        // concurrent connect/disconnect can leave the new session inside an orphaned bucket.
+        userSessions.compute(userId, (id, existing) -> {
+            Set<WebSocketSession> sessions = existing != null
+                    ? existing
+                    : Collections.newSetFromMap(new ConcurrentHashMap<>());
+            sessions.add(session);
+            return sessions;
+        });
         sessionUserMap.put(session.getId(), userId);
         log.info("WebSocket 会话已建立: userId={}, sessionId={}, 当前用户连接数={}",
-                userId, session.getId(), userSessions.get(userId).size());
+                userId, session.getId(), userSessions.getOrDefault(userId, Collections.emptySet()).size());
     }
 
     /**
@@ -51,13 +59,10 @@ public class WebSocketSessionManager {
     public void removeSession(WebSocketSession session) {
         String userId = sessionUserMap.remove(session.getId());
         if (userId != null) {
-            Set<WebSocketSession> sessions = userSessions.get(userId);
-            if (sessions != null) {
+            userSessions.computeIfPresent(userId, (id, sessions) -> {
                 sessions.remove(session);
-                if (sessions.isEmpty()) {
-                    userSessions.remove(userId);
-                }
-            }
+                return sessions.isEmpty() ? null : sessions;
+            });
             log.info("WebSocket 会话已注销: userId={}, sessionId={}", userId, session.getId());
         }
     }

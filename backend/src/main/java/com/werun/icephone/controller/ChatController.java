@@ -60,4 +60,12 @@ public class ChatController {
         String currentUserId = UserContext.getUserId();
         return Result.success(chatService.getTotalUnreadCount(currentUserId));
     }
+
+    @Operation(summary = "清空与指定联系人的聊天记录 (本地+数据库)")
+    @DeleteMapping("/conversation/{peerUserId}")
+    public Result<Void> clearChatHistory(@PathVariable("peerUserId") String peerUserId) {
+        String currentUserId = UserContext.getUserId();
+        chatService.clearChatHistory(currentUserId, peerUserId);
+        return Result.success(null, "聊天记录已清空");
+    }
 }

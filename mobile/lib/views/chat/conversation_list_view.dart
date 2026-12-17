@@ -22,6 +22,9 @@ class ConversationListView extends StatefulWidget {
 /// 公开 State，便于外层在点回「消息」时清掉残留的搜索状态
 class ConversationListViewState extends State<ConversationListView>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  /// 悬浮毛玻璃底部导航栏占用的高度（导航栏 64 + 上下外边距 20 + 视觉间距 12）
+  static const double _navBarInset = 96;
+
   late TabController _tabController;
   String? _syncedUserId;
 
@@ -325,6 +328,8 @@ class ConversationListViewState extends State<ConversationListView>
 
     return ListView.separated(
       physics: const AlwaysScrollableScrollPhysics(),
+      // 底部留白，避免最后一条会话被悬浮导航栏遮挡
+      padding: const EdgeInsets.only(top: 4, bottom: _navBarInset),
       itemCount: conversations.length,
       separatorBuilder: (context, index) => const Divider(
         indent: 72,
@@ -354,13 +359,17 @@ class ConversationListViewState extends State<ConversationListView>
             // 从会话退回时结束搜索，别停在聚焦态里
             _resetSearch();
           },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 12,
-            ),
-            child: Row(
-              children: [
+          child: Container(
+            color: chatVm.isPinned(partner.id)
+                ? theme.colorScheme.primary.withValues(alpha: 0.04)
+                : Colors.transparent,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 12,
+              ),
+              child: Row(
+                children: [
                 Stack(
                   clipBehavior: Clip.none,
                   children: [
@@ -369,7 +378,7 @@ class ConversationListViewState extends State<ConversationListView>
                       gender: partner.gender,
                       size: 50,
                     ),
-                    if (conv.unreadCount > 0)
+                    if (conv.unreadCount > 0 && !chatVm.isMuted(partner.id))
                       Positioned(
                         right: -2,
                         top: -2,
@@ -418,7 +427,25 @@ class ConversationListViewState extends State<ConversationListView>
                           ),
                           const SizedBox(width: 6),
                           RoleBadge(role: partner.role),
+                          if (chatVm.isPinned(partner.id)) ...[
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.push_pin_rounded,
+                              size: 13,
+                              color: theme.colorScheme.primary
+                                  .withValues(alpha: 0.75),
+                            ),
+                          ],
                           const Spacer(),
+                          if (chatVm.isMuted(partner.id)) ...[
+                            Icon(
+                              Icons.notifications_off_rounded,
+                              size: 13,
+                              color: theme.colorScheme.secondary
+                                  .withValues(alpha: 0.5),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
                           Text(
                             _formatTime(conv.updatedAt),
                             style: TextStyle(
@@ -462,6 +489,7 @@ class ConversationListViewState extends State<ConversationListView>
                   ),
                 ),
               ],
+              ),
             ),
           ),
         );
@@ -518,7 +546,7 @@ class ConversationListViewState extends State<ConversationListView>
     return RefreshIndicator(
       onRefresh: () => chatVm.refreshContactsFromDatabase(currentUser.id),
       child: ListView.builder(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, _navBarInset),
         itemCount: groupedMap.keys.length,
         itemBuilder: (context, index) {
           final groupName = groupedMap.keys.elementAt(index);

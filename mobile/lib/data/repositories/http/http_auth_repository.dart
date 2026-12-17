@@ -174,14 +174,7 @@ class HttpAuthRepository implements IAuthRepository {
 
   @override
   Future<UserModel> switchUser(String userId) async {
-    // 寻找对应用户的手机号，使用真实接口登录
-    final available = await getAvailableUsers();
-    final target = available.firstWhere(
-      (u) => u.id == userId,
-      orElse: () => MockData.users.firstWhere((u) => u.id == userId),
-    );
-
-    // 默认初始密码统一为 123456
-    return await login(phone: target.phone, password: '123456');
+    // 生产环境不再用统一默认密码代替真实登录，避免任意账号被一键接管。
+    throw Exception('切换账号需要使用手机号和密码重新登录');
   }
 }

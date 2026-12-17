@@ -96,7 +96,11 @@ public class UserServiceImpl implements UserService {
             }
         }
 
-        userMapper.updateById(user);
+        try {
+            userMapper.updateById(user);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw new BusinessException("该手机号已被其他成员占用");
+        }
         log.info("用户资料更新成功: userId={}, name={}", user.getId(), user.getName());
         return UserDTO.fromEntity(user);
     }

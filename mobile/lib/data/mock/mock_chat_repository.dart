@@ -104,4 +104,12 @@ class MockChatRepository implements IChatRepository {
       }
     }
   }
+
+  @override
+  Future<void> clearChatHistory(String currentUserId, String partnerId) async {
+    await Future.delayed(const Duration(milliseconds: 80));
+    _messages.removeWhere((m) =>
+        (m.senderId == currentUserId && m.receiverId == partnerId) ||
+        (m.senderId == partnerId && m.receiverId == currentUserId));
+  }
 }
