@@ -46,6 +46,16 @@ public interface FeedService {
     List<CommentDTO> getCommentsByPostId(String postId);
 
     /**
+     * 教师置顶动态
+     */
+    PostDTO pinPost(String postId, String currentUserId);
+
+    /**
+     * 教师取消置顶动态
+     */
+    PostDTO unpinPost(String postId, String currentUserId);
+
+    /**
      * 教师端专属删帖功能 (级联清理动态、点赞与评论)
      */
     void deletePost(String postId, String currentUserId);

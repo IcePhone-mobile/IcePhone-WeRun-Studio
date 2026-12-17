@@ -8,6 +8,7 @@ import 'package:icephone_mobile/viewmodels/feed_viewmodel.dart';
 import 'package:icephone_mobile/views/common/animated_like_button.dart';
 import 'package:icephone_mobile/views/common/app_avatar.dart';
 import 'package:icephone_mobile/views/common/app_background.dart';
+import 'package:icephone_mobile/views/common/pinned_badge.dart';
 import 'package:icephone_mobile/views/common/role_badge.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -210,6 +211,28 @@ class _PostDetailViewState extends State<PostDetailView> {
     }
   }
 
+  Future<void> _togglePin(
+    BuildContext context,
+    PostModel post,
+    FeedViewModel feedVm,
+  ) async {
+    final pin = !post.isPinned;
+    final success = await feedVm.togglePin(post.id, pin: pin);
+    if (!context.mounted) return;
+
+    final error = feedVm.lastActionError;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? (pin ? '动态已置顶' : '已取消置顶')
+              : (error ?? '操作失败，请稍后重试'),
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -217,11 +240,8 @@ class _PostDetailViewState extends State<PostDetailView> {
     final authVm = context.watch<AuthViewModel>();
     final currentUserId = authVm.currentUser?.id ?? '';
 
-    // 从 ViewModel 中获取最新状态以保证点赞与评论数实时同步
-    final currentPost = feedVm.posts.firstWhere(
-      (p) => p.id == widget.post.id,
-      orElse: () => widget.post,
-    );
+    // 从 ViewModel 中获取最新状态以保证点赞、评论与置顶状态实时同步
+    final currentPost = feedVm.postById(widget.post.id) ?? widget.post;
 
     final comments = feedVm.activeCommentPostId == widget.post.id
         ? feedVm.activeComments
@@ -254,6 +274,17 @@ class _PostDetailViewState extends State<PostDetailView> {
             if (authVm.isTeacher)
               IconButton(
                 icon: Icon(
+                  currentPost.isPinned
+                      ? Icons.push_pin
+                      : Icons.push_pin_outlined,
+                  color: theme.colorScheme.primary,
+                ),
+                tooltip: currentPost.isPinned ? '取消置顶' : '置顶动态',
+                onPressed: () => _togglePin(context, currentPost, feedVm),
+              ),
+            if (authVm.isTeacher)
+              IconButton(
+                icon: Icon(
                   Icons.delete_outline_rounded,
                   color: theme.colorScheme.error,
                 ),
@@ -282,7 +313,10 @@ class _PostDetailViewState extends State<PostDetailView> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 6,
+                            runSpacing: 2,
                             children: [
                               Text(
                                 currentPost.authorName,
@@ -291,8 +325,8 @@ class _PostDetailViewState extends State<PostDetailView> {
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              const SizedBox(width: 6),
                               RoleBadge(role: currentPost.authorRole),
+                              if (currentPost.isPinned) const PinnedBadge(),
                             ],
                           ),
                           const SizedBox(height: 3),
