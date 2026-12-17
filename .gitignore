@@ -66,3 +66,5 @@ yarn-error.log*
 **/data/*.trace.db
 **/data/*.lock.db
 
+# 本地协作记录（AGENTS.md 约定，不纳入版本控制）
+.local/
