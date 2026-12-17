@@ -4,6 +4,7 @@ import 'package:icephone_mobile/core/storage/app_preferences.dart';
 import 'package:icephone_mobile/data/mock/mock_auth_repository.dart';
 import 'package:icephone_mobile/data/mock/mock_data.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
+import 'package:icephone_mobile/viewmodels/theme_viewmodel.dart';
 import 'package:icephone_mobile/views/profile/edit_profile_view.dart';
 import 'package:icephone_mobile/views/profile/profile_view.dart';
 import 'package:provider/provider.dart';
@@ -32,8 +33,11 @@ void main() {
       });
 
       await tester.pumpWidget(
-        ChangeNotifierProvider.value(
-          value: authVm,
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: authVm),
+            ChangeNotifierProvider(create: (_) => ThemeViewModel()),
+          ],
           child: const MaterialApp(
             home: ProfileView(),
           ),
@@ -69,8 +73,11 @@ void main() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
       });
-      await tester.pumpWidget(ChangeNotifierProvider.value(
-        value: authVm,
+      await tester.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: authVm),
+          ChangeNotifierProvider(create: (_) => ThemeViewModel()),
+        ],
         child: MaterialApp(home: Consumer<AuthViewModel>(
           builder: (_, vm, _) => vm.isLoggedIn
               ? const ProfileView()
@@ -122,8 +129,11 @@ void main() {
       });
 
       await tester.pumpWidget(
-        ChangeNotifierProvider.value(
-          value: authVm,
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: authVm),
+            ChangeNotifierProvider(create: (_) => ThemeViewModel()),
+          ],
           child: const MaterialApp(
             home: ProfileView(),
           ),
@@ -220,8 +230,11 @@ void main() {
       });
 
       await tester.pumpWidget(
-        ChangeNotifierProvider.value(
-          value: authVm,
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: authVm),
+            ChangeNotifierProvider(create: (_) => ThemeViewModel()),
+          ],
           child: const MaterialApp(
             home: ProfileView(),
           ),

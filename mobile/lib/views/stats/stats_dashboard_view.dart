@@ -758,9 +758,11 @@ class _StatsDashboardViewState extends State<StatsDashboardView> {
                 const SizedBox(width: 4),
                 Text(
                   unit,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
-                    color: Color(0xFF64748B),
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.secondary.withValues(alpha: 0.75),
                   ),
                 ),
               ],

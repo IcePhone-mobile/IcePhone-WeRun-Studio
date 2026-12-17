@@ -3,6 +3,7 @@ import 'package:icephone_mobile/core/network/api_client.dart';
 import 'package:icephone_mobile/data/models/post_model.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/feed_viewmodel.dart';
+import 'package:icephone_mobile/viewmodels/theme_viewmodel.dart';
 import 'package:icephone_mobile/views/common/animated_like_button.dart';
 import 'package:icephone_mobile/views/common/app_avatar.dart';
 import 'package:icephone_mobile/views/common/empty_state.dart';
@@ -47,6 +48,7 @@ class _FeedListViewState extends State<FeedListView> {
     final theme = Theme.of(context);
     final feedVm = context.watch<FeedViewModel>();
     final authVm = context.watch<AuthViewModel>();
+    final themeVm = context.watch<ThemeViewModel>();
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -68,22 +70,51 @@ class _FeedListViewState extends State<FeedListView> {
                       letterSpacing: -0.3,
                     ),
                   ),
-                  FilledButton.icon(
-                    onPressed: () => CreatePostDialog.show(context),
-                    icon: const Icon(Icons.edit_note_rounded, size: 18),
-                    label: const Text(
-                      '发动态',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                    ),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: theme.colorScheme.primary,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        onPressed: () =>
+                            themeVm.toggleDarkMode(theme.brightness),
+                        tooltip: '切换深色模式',
+                        iconSize: 20,
+                        padding: const EdgeInsets.all(8),
+                        style: IconButton.styleFrom(
+                          backgroundColor:
+                              theme.colorScheme.surfaceContainerHigh,
+                          foregroundColor: theme.colorScheme.onSurface,
+                        ),
+                        icon: Icon(
+                          theme.brightness == Brightness.dark
+                              ? Icons.light_mode_rounded
+                              : Icons.dark_mode_rounded,
+                        ),
                       ),
-                      elevation: 0,
-                    ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: () => CreatePostDialog.show(context),
+                        icon: const Icon(Icons.edit_note_rounded, size: 18),
+                        label: const Text(
+                          '发动态',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: theme.colorScheme.primary,
+                          foregroundColor: theme.colorScheme.onPrimary,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          elevation: 0,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -94,20 +125,26 @@ class _FeedListViewState extends State<FeedListView> {
                 child: feedVm.isLoadingPosts
                     ? const Center(child: CircularProgressIndicator())
                     : feedVm.posts.isEmpty
-                        ? const EmptyState(
-                            title: '广场暂无动态',
-                            subtitle: '点击右上角按钮，抢先发布第一条组织动态！',
-                            icon: Icons.article_outlined,
-                          )
-                        : ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-                            itemCount: feedVm.posts.length,
-                            separatorBuilder: (_, _) => const SizedBox(height: 12),
-                            itemBuilder: (context, index) {
-                              final post = feedVm.posts[index];
-                              return _buildPostCard(context, post, authVm, feedVm, theme);
-                            },
-                          ),
+                    ? const EmptyState(
+                        title: '广场暂无动态',
+                        subtitle: '点击右上角按钮，抢先发布第一条组织动态！',
+                        icon: Icons.article_outlined,
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                        itemCount: feedVm.posts.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 12),
+                        itemBuilder: (context, index) {
+                          final post = feedVm.posts[index];
+                          return _buildPostCard(
+                            context,
+                            post,
+                            authVm,
+                            feedVm,
+                            theme,
+                          );
+                        },
+                      ),
               ),
             ),
           ],
@@ -116,13 +153,15 @@ class _FeedListViewState extends State<FeedListView> {
     );
   }
 
-  void _navigateToDetail(BuildContext context, PostModel post, {bool autoFocusComment = false}) {
+  void _navigateToDetail(
+    BuildContext context,
+    PostModel post, {
+    bool autoFocusComment = false,
+  }) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => PostDetailView(
-          post: post,
-          autoFocusComment: autoFocusComment,
-        ),
+        builder: (_) =>
+            PostDetailView(post: post, autoFocusComment: autoFocusComment),
       ),
     );
   }
@@ -147,7 +186,7 @@ class _FeedListViewState extends State<FeedListView> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: Theme.of(context).colorScheme.error,
-              foregroundColor: Colors.white,
+              foregroundColor: Theme.of(context).colorScheme.onError,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('确认删除'),
@@ -220,8 +259,9 @@ class _FeedListViewState extends State<FeedListView> {
                               post.department,
                               style: TextStyle(
                                 fontSize: 11,
-                                color: theme.colorScheme.secondary
-                                    .withValues(alpha: 0.7),
+                                color: theme.colorScheme.secondary.withValues(
+                                  alpha: 0.7,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -229,8 +269,9 @@ class _FeedListViewState extends State<FeedListView> {
                               _formatTime(post.createdAt),
                               style: TextStyle(
                                 fontSize: 11,
-                                color: theme.colorScheme.secondary
-                                    .withValues(alpha: 0.5),
+                                color: theme.colorScheme.secondary.withValues(
+                                  alpha: 0.5,
+                                ),
                               ),
                             ),
                           ],
@@ -247,7 +288,8 @@ class _FeedListViewState extends State<FeedListView> {
                       ),
                       tooltip: '删除动态',
                       visualDensity: VisualDensity.compact,
-                      onPressed: () => _confirmDeletePost(context, post, feedVm),
+                      onPressed: () =>
+                          _confirmDeletePost(context, post, feedVm),
                     )
                   else
                     Icon(
@@ -296,7 +338,11 @@ class _FeedListViewState extends State<FeedListView> {
                   // 评论按钮 (点击可直接展开详情页并聚焦评论框)
                   InkWell(
                     borderRadius: BorderRadius.circular(20),
-                    onTap: () => _navigateToDetail(context, post, autoFocusComment: true),
+                    onTap: () => _navigateToDetail(
+                      context,
+                      post,
+                      autoFocusComment: true,
+                    ),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -307,14 +353,18 @@ class _FeedListViewState extends State<FeedListView> {
                           Icon(
                             Icons.chat_bubble_outline_rounded,
                             size: 18,
-                            color: theme.colorScheme.secondary.withValues(alpha: 0.8),
+                            color: theme.colorScheme.secondary.withValues(
+                              alpha: 0.8,
+                            ),
                           ),
                           const SizedBox(width: 6),
                           Text(
                             '${post.commentCount}',
                             style: TextStyle(
                               fontSize: 13,
-                              color: theme.colorScheme.secondary.withValues(alpha: 0.8),
+                              color: theme.colorScheme.secondary.withValues(
+                                alpha: 0.8,
+                              ),
                             ),
                           ),
                         ],
@@ -344,14 +394,18 @@ class _FeedListViewState extends State<FeedListView> {
                           Icon(
                             Icons.share_outlined,
                             size: 18,
-                            color: theme.colorScheme.secondary.withValues(alpha: 0.8),
+                            color: theme.colorScheme.secondary.withValues(
+                              alpha: 0.8,
+                            ),
                           ),
                           const SizedBox(width: 6),
                           Text(
                             '分享',
                             style: TextStyle(
                               fontSize: 13,
-                              color: theme.colorScheme.secondary.withValues(alpha: 0.8),
+                              color: theme.colorScheme.secondary.withValues(
+                                alpha: 0.8,
+                              ),
                             ),
                           ),
                         ],

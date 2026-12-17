@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:icephone_mobile/data/models/user_model.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/chat_viewmodel.dart';
+import 'package:icephone_mobile/viewmodels/theme_viewmodel.dart';
 import 'package:icephone_mobile/views/common/app_avatar.dart';
 import 'package:icephone_mobile/views/common/role_badge.dart';
 import 'package:icephone_mobile/views/profile/edit_profile_view.dart';
@@ -15,6 +16,7 @@ class ProfileView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final authVm = context.watch<AuthViewModel>();
+    final themeVm = context.watch<ThemeViewModel>();
     final user = authVm.currentUser;
 
     if (user == null) {
@@ -188,6 +190,45 @@ class ProfileView extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(height: 16),
+
+              // 3. 外观模式（跟随系统 / 浅色 / 深色）
+              Material(
+                color: theme.colorScheme.surfaceContainer.withValues(alpha: 0.90),
+                borderRadius: BorderRadius.circular(16),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  leading: Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.dark_mode_outlined,
+                      color: theme.colorScheme.primary,
+                      size: 22,
+                    ),
+                  ),
+                  title: const Text(
+                    '外观模式',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    _themeModeLabel(themeVm.themeMode),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: theme.colorScheme.secondary,
+                    ),
+                  ),
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    color: theme.colorScheme.secondary.withValues(alpha: 0.6),
+                  ),
+                  onTap: () => _showThemeModeSheet(context),
+                ),
+              ),
               const SizedBox(height: 20),
 
               // 4. 底部退出登录按钮（微信风格卡片按钮）
@@ -210,7 +251,7 @@ class ProfileView extends StatelessWidget {
                           ElevatedButton(
                             style: ElevatedButton.styleFrom(
                               backgroundColor: theme.colorScheme.error,
-                              foregroundColor: Colors.white,
+                              foregroundColor: theme.colorScheme.onError,
                             ),
                             onPressed: () => Navigator.of(ctx).pop(true),
                             child: const Text('退出'),
@@ -246,6 +287,66 @@ class ProfileView extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  String _themeModeLabel(ThemeMode mode) => switch (mode) {
+    ThemeMode.system => '跟随系统',
+    ThemeMode.light => '浅色',
+    ThemeMode.dark => '深色',
+  };
+
+  IconData _themeModeIcon(ThemeMode mode) => switch (mode) {
+    ThemeMode.system => Icons.brightness_auto_outlined,
+    ThemeMode.light => Icons.light_mode_outlined,
+    ThemeMode.dark => Icons.dark_mode_outlined,
+  };
+
+  Future<void> _showThemeModeSheet(BuildContext context) {
+    final themeVm = context.read<ThemeViewModel>();
+    return showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final sheetTheme = Theme.of(sheetContext);
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '外观模式',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: sheetTheme.colorScheme.onSurface,
+                    ),
+                  ),
+                ),
+              ),
+              for (final mode in ThemeMode.values)
+                ListTile(
+                  leading: Icon(_themeModeIcon(mode)),
+                  title: Text(_themeModeLabel(mode)),
+                  trailing: themeVm.themeMode == mode
+                      ? Icon(
+                          Icons.check_rounded,
+                          color: sheetTheme.colorScheme.primary,
+                        )
+                      : null,
+                  onTap: () {
+                    themeVm.setThemeMode(mode);
+                    Navigator.of(sheetContext).pop();
+                  },
+                ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
     );
   }
 }
