@@ -221,16 +221,14 @@ class _PostDetailViewState extends State<PostDetailView> {
     if (!context.mounted) return;
 
     final error = feedVm.lastActionError;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          success
-              ? (pin ? '动态已置顶' : '已取消置顶')
-              : (error ?? '操作失败，请稍后重试'),
+    if (!success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error ?? '操作失败，请稍后重试'),
+          behavior: SnackBarBehavior.floating,
         ),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+      );
+    }
   }
 
   @override
