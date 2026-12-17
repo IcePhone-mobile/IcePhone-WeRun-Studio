@@ -4,8 +4,8 @@ import 'package:icephone_mobile/data/models/post_model.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/feed_viewmodel.dart';
 import 'package:icephone_mobile/views/common/animated_like_button.dart';
-import 'package:icephone_mobile/views/common/app_avatar.dart';
 import 'package:icephone_mobile/views/common/empty_state.dart';
+import 'package:icephone_mobile/views/common/member_avatar_link.dart';
 import 'package:icephone_mobile/views/common/pinned_badge.dart';
 import 'package:icephone_mobile/views/common/role_badge.dart';
 import 'package:icephone_mobile/views/feed/create_post_dialog.dart';
@@ -213,7 +213,8 @@ class _FeedListViewState extends State<FeedListView> {
               // 头部：作者信息
               Row(
                 children: [
-                  AppAvatar(
+                  MemberAvatarLink(
+                    userId: post.authorId,
                     name: post.authorName,
                     gender: post.authorGender,
                     size: 42,

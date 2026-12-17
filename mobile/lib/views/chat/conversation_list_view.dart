@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:icephone_mobile/data/models/message_model.dart';
 import 'package:icephone_mobile/data/models/user_model.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
@@ -6,6 +7,7 @@ import 'package:icephone_mobile/viewmodels/chat_viewmodel.dart';
 import 'package:icephone_mobile/views/chat/chat_detail_view.dart';
 import 'package:icephone_mobile/views/common/app_avatar.dart';
 import 'package:icephone_mobile/views/common/empty_state.dart';
+import 'package:icephone_mobile/views/common/member_avatar_link.dart';
 import 'package:icephone_mobile/views/common/role_badge.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -14,20 +16,41 @@ class ConversationListView extends StatefulWidget {
   const ConversationListView({super.key});
 
   @override
-  State<ConversationListView> createState() => _ConversationListViewState();
+  State<ConversationListView> createState() => ConversationListViewState();
 }
 
-class _ConversationListViewState extends State<ConversationListView>
-    with SingleTickerProviderStateMixin {
+/// 公开 State，便于外层在点回「消息」时清掉残留的搜索状态
+class ConversationListViewState extends State<ConversationListView>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late TabController _tabController;
   String? _syncedUserId;
+
+  /// 联系人搜索：未聚焦时提示「搜索」，聚焦后提示「请输入学号」
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
+  String _searchKeyword = '';
+
+  /// 记录键盘上一帧是否弹出，用于识别"键盘被收起"这个动作
+  bool _keyboardVisible = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _tabController = TabController(length: 2, vsync: this);
     _tabController.addListener(() {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      // 切换「最近 / 联系人」时一并退出搜索态，避免留下上一次的搜索状态
+      _resetSearch();
+    });
+    _searchFocus.addListener(() {
+      if (!mounted) return;
+      // 失焦即结束搜索：按返回键收键盘、点到输入框外都走这里
+      if (!_searchFocus.hasFocus && _searchKeyword.isNotEmpty) {
+        setState(_clearSearchSilently);
+        return;
+      }
+      setState(() {});
     });
   }
 
@@ -51,13 +74,64 @@ class _ConversationListViewState extends State<ConversationListView>
   void deactivate() {
     // 切换页面或进入二级页时暂停列表轮询，保留全局同步状态
     context.read<ChatViewModel>().pauseListPolling();
+    // 离开「消息」页就清空搜索，免得回来还停在搜索结果里
+    _clearSearchSilently();
     super.deactivate();
+  }
+
+  /// 清空搜索并收起键盘
+  void _resetSearch() {
+    if (!mounted) return;
+    // 即使没输入，点空白处也要收起键盘并退出聚焦态
+    final wasFocused = _searchFocus.hasFocus;
+    _searchFocus.unfocus();
+    if (_searchKeyword.isEmpty && _searchController.text.isEmpty) {
+      if (wasFocused) setState(() {});
+      return;
+    }
+    setState(_clearSearchSilently);
+  }
+
+  /// 供外部调用，退出搜索并收起键盘
+  void resetSearchFromOutside() {
+    if (!mounted) return;
+    _resetSearch();
+  }
+
+  /// 只改状态不触发重建，供 deactivate 这类不能在帧内 setState 的时机使用
+  void _clearSearchSilently() {
+    if (_searchController.text.isNotEmpty) {
+      _searchController.clear();
+    }
+    _searchKeyword = '';
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tabController.dispose();
+    _searchController.dispose();
+    _searchFocus.dispose();
     super.dispose();
+  }
+
+  /// 键盘收起即视为结束搜索
+  /// 按返回键时 Android 会先交给输入法收键盘，PopScope 那一次收不到，只能从这里兜住
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    if (!mounted) return;
+
+    final views = WidgetsBinding.instance.platformDispatcher.views;
+    if (views.isEmpty) return;
+    final keyboardVisible = views.first.viewInsets.bottom > 0;
+    final wasVisible = _keyboardVisible;
+    _keyboardVisible = keyboardVisible;
+
+    if (wasVisible && !keyboardVisible && (_searchKeyword.isNotEmpty || _searchFocus.hasFocus)) {
+      _searchFocus.unfocus();
+      setState(_clearSearchSilently);
+    }
   }
 
   String _formatTime(DateTime time) {
@@ -95,14 +169,38 @@ class _ConversationListViewState extends State<ConversationListView>
       return const Center(child: CircularProgressIndicator());
     }
 
-    return Scaffold(
+    // 有搜索词时，整块内容换成搜索结果；清空后恢复两个标签页
+    final searching = _searchKeyword.trim().isNotEmpty;
+    // 只要还在搜索态就拦一次返回键，先退出搜索
+    final inSearchMode = searching || _searchFocus.hasFocus;
+
+    return PopScope(
+      canPop: !inSearchMode,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _resetSearch();
+      },
+      child: Scaffold(
       backgroundColor: Colors.transparent,
-      body: SafeArea(
-        child: Column(
+      // 点页面内任何非交互区域即结束搜索；子组件会先消费点击
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _resetSearch,
+        child: SafeArea(
+          child: Column(
           children: [
-            // 顶部内嵌式对称分栏（满宽自适应，无多余突兀按钮与指示字）
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            _buildMemberSearchField(theme),
+            if (searching)
+              Expanded(
+                child: _buildSearchResultView(
+                  context,
+                  currentUser,
+                  chatVm,
+                  theme,
+                ),
+              )
+            else ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Container(
                 decoration: BoxDecoration(
                   color: theme.colorScheme.surfaceContainerHigh,
@@ -195,8 +293,11 @@ class _ConversationListViewState extends State<ConversationListView>
                 ],
               ),
             ),
+            ],
           ],
+          ),
         ),
+      ),
       ),
     );
   }
@@ -250,6 +351,8 @@ class _ConversationListViewState extends State<ConversationListView>
             if (context.mounted) {
               chatVm.startRealtimeSync(currentUser.id, periodic: true);
             }
+            // 从会话退回时结束搜索，别停在聚焦态里
+            _resetSearch();
           },
           child: Padding(
             padding: const EdgeInsets.symmetric(
@@ -512,11 +615,14 @@ class _ConversationListViewState extends State<ConversationListView>
                           if (context.mounted) {
                             chatVm.startRealtimeSync(currentUser.id, periodic: true);
                           }
+                          _resetSearch();
                         },
-                        leading: AppAvatar(
+                        leading: MemberAvatarLink(
+                          userId: contact.id,
                           name: contact.name,
                           gender: contact.gender,
                           size: 40,
+                          onReturn: _resetSearch,
                         ),
                         title: Row(
                           children: [
@@ -557,6 +663,7 @@ class _ConversationListViewState extends State<ConversationListView>
                             if (context.mounted) {
                               chatVm.loadConversations(currentUser.id, silent: true);
                             }
+                            _resetSearch();
                           },
                         ),
                       );
@@ -568,5 +675,160 @@ class _ConversationListViewState extends State<ConversationListView>
         },
       ),
     );
+  }
+
+  /// 顶部搜索框：未聚焦显示「搜索」，聚焦后显示「请输入学号或姓名」
+  /// 有输入就把下面整块换成搜索结果，清空后回到「最近 / 联系人」两个标签页
+  Widget _buildMemberSearchField(ThemeData theme) {
+    final hasKeyword = _searchKeyword.isNotEmpty;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+      child: TextField(
+        controller: _searchController,
+        focusNode: _searchFocus,
+        textInputAction: TextInputAction.search,
+        keyboardType: TextInputType.text,
+        // 只允许汉字、字母和数字，拼音连打时非法的候选也会被挡在框外
+        inputFormatters: [
+          FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9\u4e00-\u9fa5]')),
+        ],
+        style: const TextStyle(fontSize: 14),
+        onChanged: (value) => setState(() => _searchKeyword = value),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: _searchFocus.hasFocus ? '请输入学号或姓名' : '搜索',
+          hintStyle: TextStyle(
+            fontSize: 14,
+            color: theme.colorScheme.secondary.withValues(alpha: 0.7),
+          ),
+          prefixIcon: Icon(
+            Icons.search_rounded,
+            size: 20,
+            color: theme.colorScheme.secondary.withValues(alpha: 0.8),
+          ),
+          prefixIconConstraints: const BoxConstraints(minWidth: 40),
+          suffixIcon: hasKeyword
+              ? IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  tooltip: '清空',
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() => _searchKeyword = '');
+                  },
+                )
+              : null,
+          filled: true,
+          fillColor:
+              theme.colorScheme.surfaceContainer.withValues(alpha: 0.90),
+          contentPadding: const EdgeInsets.symmetric(vertical: 11),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(22),
+            borderSide: BorderSide.none,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 搜索结果：按学号片段或姓名匹配，平铺展示，不分组
+  /// 点头像进个人主页，点整行或「发消息」进单聊
+  Widget _buildSearchResultView(
+    BuildContext context,
+    UserModel currentUser,
+    ChatViewModel chatVm,
+    ThemeData theme,
+  ) {
+    if (chatVm.isLoadingContacts && chatVm.contacts.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final keyword = _searchKeyword.trim().toLowerCase();
+    final matched = chatVm.contacts
+        .where((c) =>
+            (c.number ?? '').toLowerCase().contains(keyword) ||
+            c.name.toLowerCase().contains(keyword))
+        .toList();
+
+    if (matched.isEmpty) {
+      return const EmptyState(
+        icon: Icons.search_off_rounded,
+        title: '没有找到相关成员',
+        subtitle: '换一段学号或姓名再试试',
+      );
+    }
+
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 16),
+      itemCount: matched.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (context, index) {
+        final contact = matched[index];
+
+        return Card(
+          color: theme.colorScheme.surfaceContainer.withValues(alpha: 0.90),
+          margin: EdgeInsets.zero,
+          child: ListTile(
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            leading: MemberAvatarLink(
+              userId: contact.id,
+              name: contact.name,
+              gender: contact.gender,
+              size: 40,
+              // 从主页回来就清掉搜索，不要停在只有一个人的结果里
+              onReturn: _resetSearch,
+            ),
+            title: Row(
+              children: [
+                Text(
+                  contact.name,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                RoleBadge(role: contact.role),
+              ],
+            ),
+            subtitle: Text(
+              '${contact.number} · ${contact.department}',
+              style: TextStyle(
+                fontSize: 11,
+                color: theme.colorScheme.secondary.withValues(alpha: 0.8),
+              ),
+            ),
+            trailing: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(Icons.chat_bubble_outline_rounded, size: 14),
+              label: const Text('发消息', style: TextStyle(fontSize: 12)),
+              onPressed: () => _openChat(context, currentUser, chatVm, contact),
+            ),
+            onTap: () => _openChat(context, currentUser, chatVm, contact),
+          ),
+        );
+      },
+    );
+  }
+
+  /// 打开与某个成员的单聊，返回后恢复实时轮询并清空搜索
+  Future<void> _openChat(
+    BuildContext context,
+    UserModel currentUser,
+    ChatViewModel chatVm,
+    UserModel contact,
+  ) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => ChatDetailView(partner: contact)),
+    );
+    if (!mounted) return;
+    chatVm.startRealtimeSync(currentUser.id, periodic: true);
+    // 从聊天页退回时结束搜索，回到完整列表
+    _resetSearch();
   }
 }

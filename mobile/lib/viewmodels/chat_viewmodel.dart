@@ -190,10 +190,14 @@ class ChatViewModel extends ChangeNotifier {
     _isLoadingContacts = true;
     notifyListeners();
 
-    _contacts = await _chatRepo.getAllContacts(currentUserId);
-
-    _isLoadingContacts = false;
-    notifyListeners();
+    try {
+      _contacts = await _chatRepo.getAllContacts(currentUserId);
+    } catch (_) {
+      // 请求失败时保留原列表，避免联系人区永远停在加载中
+    } finally {
+      _isLoadingContacts = false;
+      notifyListeners();
+    }
   }
 
   /// 联系人部分专属：通过刷新按钮向后端数据库发起查询
@@ -201,10 +205,14 @@ class ChatViewModel extends ChangeNotifier {
     _isRefreshingContacts = true;
     notifyListeners();
 
-    _contacts = await _chatRepo.refreshContactsFromDatabase(currentUserId);
-
-    _isRefreshingContacts = false;
-    notifyListeners();
+    try {
+      _contacts = await _chatRepo.refreshContactsFromDatabase(currentUserId);
+    } catch (_) {
+      // 刷新失败时保留原列表，由下拉手势再次触发
+    } finally {
+      _isRefreshingContacts = false;
+      notifyListeners();
+    }
   }
 
   /// 进入与特定联系人的单聊会话 (断网秒开 + 后台静默增量刷新 + 双向会话实时同步)

@@ -20,12 +20,22 @@ class _MainShellViewState extends State<MainShellView> {
   int _currentIndex = 0;
   int _previousIndex = 0;
 
-  final List<Widget> _pages = const [
-    ConversationListView(),
-    FeedListView(),
-    StatsDashboardView(),
-    ProfileView(),
-  ];
+  /// 用于在点击底部导航时清掉搜索状态
+  final GlobalKey<ConversationListViewState> _chatPageKey =
+      GlobalKey<ConversationListViewState>();
+
+  late final List<Widget> _pages;
+
+  @override
+  void initState() {
+    super.initState();
+    _pages = [
+      ConversationListView(key: _chatPageKey),
+      const FeedListView(),
+      const StatsDashboardView(),
+      const ProfileView(),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +99,8 @@ class _MainShellViewState extends State<MainShellView> {
               child: FloatingGlassNavBar(
                 currentIndex: _currentIndex,
                 onTap: (index) {
+                  // 点底部导航即视为离开搜索：连点当前所在的「消息」也要收起键盘
+                  _chatPageKey.currentState?.resetSearchFromOutside();
                   if (_currentIndex != index) {
                     setState(() {
                       _previousIndex = _currentIndex;

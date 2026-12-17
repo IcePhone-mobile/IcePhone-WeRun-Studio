@@ -6,14 +6,17 @@ import 'package:icephone_mobile/core/theme/app_theme.dart';
 import 'package:icephone_mobile/data/mock/mock_auth_repository.dart';
 import 'package:icephone_mobile/data/mock/mock_chat_repository.dart';
 import 'package:icephone_mobile/data/mock/mock_feed_repository.dart';
+import 'package:icephone_mobile/data/mock/mock_member_repository.dart';
 import 'package:icephone_mobile/data/mock/mock_stats_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_auth_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_chat_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_feed_repository.dart';
+import 'package:icephone_mobile/data/repositories/http/http_member_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_stats_repository.dart';
 import 'package:icephone_mobile/data/repositories/auth_repository.dart';
 import 'package:icephone_mobile/data/repositories/chat_repository.dart';
 import 'package:icephone_mobile/data/repositories/feed_repository.dart';
+import 'package:icephone_mobile/data/repositories/member_repository.dart';
 import 'package:icephone_mobile/data/repositories/stats_repository.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/chat_viewmodel.dart';
@@ -40,6 +43,7 @@ class IcePhoneApp extends StatelessWidget {
   final IChatRepository? chatRepository;
   final IFeedRepository? feedRepository;
   final IStatsRepository? statsRepository;
+  final IMemberRepository? memberRepository;
   final bool isMock;
 
   const IcePhoneApp({
@@ -48,6 +52,7 @@ class IcePhoneApp extends StatelessWidget {
     this.chatRepository,
     this.feedRepository,
     this.statsRepository,
+    this.memberRepository,
     this.isMock = false,
   });
 
@@ -61,9 +66,12 @@ class IcePhoneApp extends StatelessWidget {
         (isMock ? MockFeedRepository() : HttpFeedRepository());
     final effectiveStatsRepo = statsRepository ??
         (isMock ? MockStatsRepository() : HttpStatsRepository());
+    final effectiveMemberRepo = memberRepository ??
+        (isMock ? MockMemberRepository() : HttpMemberRepository());
 
     return MultiProvider(
       providers: [
+        Provider<IMemberRepository>.value(value: effectiveMemberRepo),
         ChangeNotifierProvider(
           create: (_) => AuthViewModel(authRepository: effectiveAuthRepo),
         ),
