@@ -31,6 +31,9 @@ class LocalChatDb {
   Future<void> init({String? customPath, bool inMemory = false}) async {
     if (_isInitialized && _db != null && _db!.isOpen) return;
 
+    // Web 端无原生 SQLite 驱动，跳过本地缓存初始化（调用方均以 isInitialized 兜底）
+    if (kIsWeb) return;
+
     if (!kIsWeb &&
         (Platform.isWindows ||
             Platform.isLinux ||
@@ -52,9 +55,14 @@ class LocalChatDb {
 
     _db = await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
         await _createTables(db);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await _createFlagTable(db);
+        }
       },
     );
     _isInitialized = true;
@@ -102,6 +110,21 @@ class LocalChatDb {
         last_msg_time INTEGER,
         unread_count INTEGER NOT NULL DEFAULT 0,
         updated_at INTEGER NOT NULL,
+        PRIMARY KEY (owner_user_id, partner_id)
+      )
+    ''');
+
+    // 3. 会话个性化设置表 (置顶 / 消息免打扰)
+    await _createFlagTable(db);
+  }
+
+  Future<void> _createFlagTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS local_conversation_flag (
+        owner_user_id TEXT NOT NULL,
+        partner_id TEXT NOT NULL,
+        is_pinned INTEGER NOT NULL DEFAULT 0,
+        is_muted INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (owner_user_id, partner_id)
       )
     ''');
@@ -261,6 +284,8 @@ class LocalChatDb {
         where: 'owner_user_id = ?', whereArgs: [ownerUserId]);
     await db.delete('local_conversation',
         where: 'owner_user_id = ?', whereArgs: [ownerUserId]);
+    await db.delete('local_conversation_flag',
+        where: 'owner_user_id = ?', whereArgs: [ownerUserId]);
   }
 
   /// 清理全部本地数据库缓存
@@ -268,6 +293,84 @@ class LocalChatDb {
     if (!isInitialized) return;
     await db.delete('local_message');
     await db.delete('local_conversation');
+    await db.delete('local_conversation_flag');
+  }
+
+  // --- 会话个性化设置 (置顶 / 消息免打扰) ---
+
+  /// 读取指定用户的全部会话设置，key 为聊天对端 ID
+  Future<Map<String, ConversationFlags>> getConversationFlags(
+      String ownerUserId) async {
+    if (!isInitialized) return {};
+    final rows = await db.query(
+      'local_conversation_flag',
+      where: 'owner_user_id = ?',
+      whereArgs: [ownerUserId],
+    );
+    return {
+      for (final row in rows)
+        row['partner_id'] as String: ConversationFlags(
+          isPinned: (row['is_pinned'] as int? ?? 0) == 1,
+          isMuted: (row['is_muted'] as int? ?? 0) == 1,
+        ),
+    };
+  }
+
+  /// 写入或更新单个会话的设置标记（置顶 / 消息免打扰）
+  Future<void> setConversationFlag(
+    String ownerUserId,
+    String partnerId, {
+    bool? isPinned,
+    bool? isMuted,
+  }) async {
+    if (!isInitialized) return;
+    final existing = await db.query(
+      'local_conversation_flag',
+      where: 'owner_user_id = ? AND partner_id = ?',
+      whereArgs: [ownerUserId, partnerId],
+      limit: 1,
+    );
+    final pinned = isPinned ??
+        (existing.isNotEmpty && (existing.first['is_pinned'] as int? ?? 0) == 1);
+    final muted = isMuted ??
+        (existing.isNotEmpty && (existing.first['is_muted'] as int? ?? 0) == 1);
+
+    await db.insert(
+      'local_conversation_flag',
+      {
+        'owner_user_id': ownerUserId,
+        'partner_id': partnerId,
+        'is_pinned': pinned ? 1 : 0,
+        'is_muted': muted ? 1 : 0,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// 删除与指定联系人的全部本地消息明细
+  Future<void> deleteMessages(String ownerUserId, String partnerId) async {
+    if (!isInitialized) return;
+    await db.delete(
+      'local_message',
+      where:
+          'owner_user_id = ? AND ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))',
+      whereArgs: [ownerUserId, ownerUserId, partnerId, partnerId, ownerUserId],
+    );
+  }
+
+  /// 删除与指定联系人的本地会话索引与个性化设置
+  Future<void> deleteConversation(String ownerUserId, String partnerId) async {
+    if (!isInitialized) return;
+    await db.delete(
+      'local_conversation',
+      where: 'owner_user_id = ? AND partner_id = ?',
+      whereArgs: [ownerUserId, partnerId],
+    );
+    await db.delete(
+      'local_conversation_flag',
+      where: 'owner_user_id = ? AND partner_id = ?',
+      whereArgs: [ownerUserId, partnerId],
+    );
   }
 
   /// 关闭数据库
@@ -326,6 +429,21 @@ class LocalChatDb {
       isRead: (map['is_read'] as int? ?? 0) == 1,
       status: status,
       timestamp: DateTime.fromMillisecondsSinceEpoch(map['timestamp'] as int),
+    );
+  }
+}
+
+/// 单个会话的本地个性化设置（置顶 / 消息免打扰）
+class ConversationFlags {
+  final bool isPinned;
+  final bool isMuted;
+
+  const ConversationFlags({this.isPinned = false, this.isMuted = false});
+
+  ConversationFlags copyWith({bool? isPinned, bool? isMuted}) {
+    return ConversationFlags(
+      isPinned: isPinned ?? this.isPinned,
+      isMuted: isMuted ?? this.isMuted,
     );
   }
 }

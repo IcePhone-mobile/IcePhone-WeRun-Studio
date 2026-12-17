@@ -14,11 +14,13 @@ import com.werun.icephone.service.AuthService;
 import com.werun.icephone.service.AuthSessionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
@@ -32,6 +34,12 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordEncoder passwordEncoder;
     private final AuthSessionService sessions;
 
+    /**
+     * Valid BCrypt hash used only to equalize timing for unknown phone numbers.
+     */
+    private static final String DUMMY_PASSWORD_HASH =
+            "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
+
     private static final List<String> WERUN_DEPTS = Arrays.asList("前端", "后端");
     private static final List<String> ICEPHONE_DEPTS = Arrays.asList("移动端", "小程序端");
 
@@ -43,11 +51,13 @@ public class AuthServiceImpl implements AuthService {
                 .eq(UserEntity::getPhone, phone));
 
         if (user == null) {
-            throw new BusinessException("该手机号尚未注册，请先注册");
+            // Keep the same work and response as a wrong password to avoid phone enumeration.
+            passwordEncoder.matches(request.getPassword(), DUMMY_PASSWORD_HASH);
+            throw new BusinessException("手机号或密码错误，请重新输入");
         }
 
         if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
-            throw new BusinessException("密码错误，请重新输入");
+            throw new BusinessException("手机号或密码错误，请重新输入");
         }
 
         // Recheck under the same row lock used by password changes before opening a session.
@@ -62,6 +72,9 @@ public class AuthServiceImpl implements AuthService {
     @Transactional(rollbackFor = Exception.class)
     public AuthResponse register(RegisterRequest request) {
         String phone = request.getPhone().trim();
+        if (request.getPassword().getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new BusinessException("密码长度不能超过 72 个 UTF-8 字节");
+        }
 
         // 1. 查重手机号
         Long count = userMapper.selectCount(new LambdaQueryWrapper<UserEntity>()
@@ -116,7 +129,11 @@ public class AuthServiceImpl implements AuthService {
                 .updateTime(java.time.LocalDateTime.now())
                 .build();
 
-        userMapper.insert(user);
+        try {
+            userMapper.insert(user);
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException("该手机号已被注册，请直接登录");
+        }
         log.info("新成员注册成功: name={}, phone={}, role={}, org={}, subDept={}",
                 user.getName(), user.getPhone(), user.getRole(), user.getOrganization(), user.getSubDepartment());
 

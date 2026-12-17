@@ -5,8 +5,9 @@ import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/feed_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/theme_viewmodel.dart';
 import 'package:icephone_mobile/views/common/animated_like_button.dart';
-import 'package:icephone_mobile/views/common/app_avatar.dart';
 import 'package:icephone_mobile/views/common/empty_state.dart';
+import 'package:icephone_mobile/views/common/member_avatar_link.dart';
+import 'package:icephone_mobile/views/common/pinned_badge.dart';
 import 'package:icephone_mobile/views/common/role_badge.dart';
 import 'package:icephone_mobile/views/feed/create_post_dialog.dart';
 import 'package:icephone_mobile/views/feed/post_detail_view.dart';
@@ -208,6 +209,28 @@ class _FeedListViewState extends State<FeedListView> {
     }
   }
 
+  Future<void> _togglePin(
+    BuildContext context,
+    PostModel post,
+    FeedViewModel feedVm,
+  ) async {
+    final pin = !post.isPinned;
+    final success = await feedVm.togglePin(post.id, pin: pin);
+    if (!context.mounted) return;
+
+    final error = feedVm.lastActionError;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? (pin ? '动态已置顶' : '已取消置顶')
+              : (error ?? '操作失败，请稍后重试'),
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
   Widget _buildPostCard(
     BuildContext context,
     PostModel post,
@@ -229,7 +252,8 @@ class _FeedListViewState extends State<FeedListView> {
               // 头部：作者信息
               Row(
                 children: [
-                  AppAvatar(
+                  MemberAvatarLink(
+                    userId: post.authorId,
                     name: post.authorName,
                     gender: post.authorGender,
                     size: 42,
@@ -239,7 +263,10 @@ class _FeedListViewState extends State<FeedListView> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 6,
+                          runSpacing: 2,
                           children: [
                             Text(
                               post.authorName,
@@ -248,19 +275,22 @@ class _FeedListViewState extends State<FeedListView> {
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            const SizedBox(width: 6),
                             RoleBadge(role: post.authorRole),
+                            if (post.isPinned) const PinnedBadge(),
                           ],
                         ),
                         const SizedBox(height: 2),
                         Row(
                           children: [
-                            Text(
-                              post.department,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: theme.colorScheme.secondary.withValues(
-                                  alpha: 0.7,
+                            Expanded(
+                              child: Text(
+                                post.department,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: theme.colorScheme.secondary
+                                      .withValues(alpha: 0.7),
                                 ),
                               ),
                             ),
@@ -279,7 +309,19 @@ class _FeedListViewState extends State<FeedListView> {
                       ],
                     ),
                   ),
-                  if (authVm.isTeacher)
+                  if (authVm.isTeacher) ...[
+                    IconButton(
+                      icon: Icon(
+                        post.isPinned
+                            ? Icons.push_pin
+                            : Icons.push_pin_outlined,
+                        size: 20,
+                        color: theme.colorScheme.primary,
+                      ),
+                      tooltip: post.isPinned ? '取消置顶' : '置顶动态',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _togglePin(context, post, feedVm),
+                    ),
                     IconButton(
                       icon: Icon(
                         Icons.delete_outline_rounded,
@@ -290,8 +332,8 @@ class _FeedListViewState extends State<FeedListView> {
                       visualDensity: VisualDensity.compact,
                       onPressed: () =>
                           _confirmDeletePost(context, post, feedVm),
-                    )
-                  else
+                    ),
+                  ] else
                     Icon(
                       Icons.chevron_right_rounded,
                       size: 20,

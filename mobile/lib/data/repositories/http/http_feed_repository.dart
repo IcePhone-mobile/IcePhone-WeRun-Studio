@@ -85,6 +85,24 @@ class HttpFeedRepository implements IFeedRepository {
   }
 
   @override
+  Future<PostModel> pinPost(String postId) async {
+    final data = await _client.post('/api/feed/posts/$postId/pin');
+    if (data is Map<String, dynamic>) {
+      return PostModel.fromJson(data);
+    }
+    throw Exception('置顶动态失败');
+  }
+
+  @override
+  Future<PostModel> unpinPost(String postId) async {
+    final data = await _client.delete('/api/feed/posts/$postId/pin');
+    if (data is Map<String, dynamic>) {
+      return PostModel.fromJson(data);
+    }
+    throw Exception('取消置顶动态失败');
+  }
+
+  @override
   Future<String> uploadImage(String filePath) async {
     final result = await _client.uploadMultipartFile('/api/chat/upload', filePath);
     final url = result['url'] as String?;

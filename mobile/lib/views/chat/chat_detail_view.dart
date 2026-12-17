@@ -6,8 +6,9 @@ import 'package:icephone_mobile/data/models/message_model.dart';
 import 'package:icephone_mobile/data/models/user_model.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/chat_viewmodel.dart';
-import 'package:icephone_mobile/views/common/app_avatar.dart';
+import 'package:icephone_mobile/views/chat/chat_options_sheet.dart';
 import 'package:icephone_mobile/views/common/app_background.dart';
+import 'package:icephone_mobile/views/common/member_avatar_link.dart';
 import 'package:icephone_mobile/views/common/role_badge.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -60,16 +61,35 @@ class _ChatDetailViewState extends State<ChatDetailView> {
     super.dispose();
   }
 
-  void _scrollToBottom() {
+  /// 无动画地定位到最新消息（微信式）：消息未填满屏幕时保持顶部对齐，
+  /// 填满后直接跳到底部，全程没有任何滚动过渡特效。
+  void _jumpToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
-        );
+      if (!mounted || !_scrollController.hasClients) return;
+      final position = _scrollController.position;
+      if (position.maxScrollExtent > 0) {
+        _scrollController.jumpTo(position.maxScrollExtent);
       }
     });
+  }
+
+  /// 打开会话设置面板（用户资料 / 消息免打扰 / 置顶会话 / 清空聊天记录）
+  void _showChatOptions(BuildContext context) {
+    final theme = Theme.of(context);
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: theme.colorScheme.surfaceContainer,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => ChatOptionsSheet(
+        partner: widget.partner,
+        onCleared: () {
+          if (mounted) setState(() {});
+        },
+      ),
+    );
   }
 
   void _sendMessage() {
@@ -88,7 +108,7 @@ class _ChatDetailViewState extends State<ChatDetailView> {
     );
 
     _textController.clear();
-    _scrollToBottom();
+    _jumpToBottom();
   }
 
   Future<void> _pickAndSendImage(ImageSource source) async {
@@ -123,7 +143,7 @@ class _ChatDetailViewState extends State<ChatDetailView> {
           partnerId: widget.partner.id,
           imageUrl: url,
         );
-        _scrollToBottom();
+        _jumpToBottom();
       } else {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -181,7 +201,7 @@ class _ChatDetailViewState extends State<ChatDetailView> {
         fileName: fileName,
         fileSize: fileSize,
       );
-      _scrollToBottom();
+      _jumpToBottom();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -208,7 +228,7 @@ class _ChatDetailViewState extends State<ChatDetailView> {
     final messages = chatVm.messages;
     if (messages.length != _lastMessageCount) {
       _lastMessageCount = messages.length;
-      _scrollToBottom();
+      _jumpToBottom();
     }
 
     return AppBackground(
@@ -222,10 +242,12 @@ class _ChatDetailViewState extends State<ChatDetailView> {
           titleSpacing: 0,
           title: Row(
             children: [
-              AppAvatar(
+              MemberAvatarLink(
+                userId: widget.partner.id,
                 name: widget.partner.name,
                 gender: widget.partner.gender,
                 size: 36,
+                openedFromOwnChat: true,
               ),
               const SizedBox(width: 10),
               Column(
@@ -256,6 +278,14 @@ class _ChatDetailViewState extends State<ChatDetailView> {
               ),
             ],
           ),
+          actions: [
+            IconButton(
+              tooltip: '聊天设置',
+              icon: const Icon(Icons.more_horiz_rounded),
+              onPressed: () => _showChatOptions(context),
+            ),
+            const SizedBox(width: 4),
+          ],
         ),
         body: Column(
           children: [
@@ -263,6 +293,7 @@ class _ChatDetailViewState extends State<ChatDetailView> {
             Expanded(
               child: chatVm.isLoadingMessages
                   ? const Center(child: CircularProgressIndicator())
+                  // 微信式布局：消息从顶部开始排列，只有内容撑满窗口时才定位到最底部
                   : ListView.builder(
                       controller: _scrollController,
                       padding: const EdgeInsets.symmetric(
@@ -556,7 +587,7 @@ class _ChatDetailViewState extends State<ChatDetailView> {
 
     if (confirm == true && mounted) {
       await chatVm.resendMessage(msg.clientMsgId);
-      _scrollToBottom();
+      _jumpToBottom();
     }
   }
 
@@ -578,7 +609,13 @@ class _ChatDetailViewState extends State<ChatDetailView> {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           if (!isMe) ...[
-            AppAvatar(name: partner.name, gender: partner.gender, size: 36),
+            MemberAvatarLink(
+              userId: partner.id,
+              name: partner.name,
+              gender: partner.gender,
+              size: 36,
+              openedFromOwnChat: true,
+            ),
             const SizedBox(width: 8),
           ],
           if (isMe && msg.status != MessageStatus.success) ...[
@@ -667,7 +704,8 @@ class _ChatDetailViewState extends State<ChatDetailView> {
           ),
           if (isMe) ...[
             const SizedBox(width: 8),
-            AppAvatar(
+            MemberAvatarLink(
+              userId: currentUser.id,
               name: currentUser.name,
               gender: currentUser.gender,
               size: 36,

@@ -53,6 +53,21 @@ public class PostEntity implements Serializable {
      */
     private Integer commentCount;
 
+    /**
+     * 是否置顶: 0=普通, 1=置顶
+     */
+    private Integer isPinned;
+
+    /**
+     * 置顶时间
+     */
+    private LocalDateTime pinTime;
+
+    /**
+     * 执行置顶操作的教师用户 ID
+     */
+    private String pinnedBy;
+
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createTime;
 

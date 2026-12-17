@@ -42,3 +42,7 @@ springdoc:
     path: /swagger-ui.html
   api-docs:
     path: /v3/api-docs
+
+feed:
+  pin:
+    max-count: ${FEED_PIN_MAX_COUNT:5}

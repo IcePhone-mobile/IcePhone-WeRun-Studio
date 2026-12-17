@@ -61,3 +61,10 @@ yarn-error.log*
 **/uploads/*
 !**/uploads/.gitkeep
 
+# Local H2 database files (file mode dev only)
+**/data/*.mv.db
+**/data/*.trace.db
+**/data/*.lock.db
+
+# 本地协作记录（AGENTS.md 约定，不纳入版本控制）
+.local/

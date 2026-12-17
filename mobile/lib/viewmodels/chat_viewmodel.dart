@@ -22,6 +22,7 @@ class ChatViewModel extends ChangeNotifier {
   Timer? _activeChatTimer;
   String? _syncedUserId;
   StreamSubscription<MessageModel>? _messageSubscription;
+  final Map<String, ConversationFlags> _conversationFlags = {};
 
   ChatViewModel({required IChatRepository chatRepository})
       : _chatRepo = chatRepository {
@@ -71,6 +72,12 @@ class ChatViewModel extends ChangeNotifier {
   bool get isRefreshingContacts => _isRefreshingContacts;
   bool get isLoadingMessages => _isLoadingMessages;
 
+  /// 该会话是否被置顶
+  bool isPinned(String partnerId) => _conversationFlags[partnerId]?.isPinned ?? false;
+
+  /// 该会话是否开启消息免打扰
+  bool isMuted(String partnerId) => _conversationFlags[partnerId]?.isMuted ?? false;
+
   int get totalUnreadCount =>
       _recentConversations.fold(0, (sum, c) => sum + c.unreadCount);
 
@@ -90,6 +97,7 @@ class ChatViewModel extends ChangeNotifier {
     _recentConversations = [];
     _contacts = [];
     _messages = [];
+    _conversationFlags.clear();
     _activePartnerId = null;
     _isLoadingRecent = false;
     _isLoadingContacts = false;
@@ -115,6 +123,9 @@ class ChatViewModel extends ChangeNotifier {
 
     _realtimeTicker?.cancel();
     _syncedUserId = currentUserId;
+
+    // 载入本地保存的会话个性化设置（置顶 / 消息免打扰）
+    _loadConversationFlags(currentUserId);
 
     // 立即执行一次加载
     loadConversations(currentUserId, silent: false);
@@ -182,7 +193,88 @@ class ChatViewModel extends ChangeNotifier {
     if (!silent) {
       _isLoadingRecent = false;
     }
+    _sortConversations();
     notifyListeners();
+  }
+
+  /// 读取本地 SQLite 中保存的会话个性化设置
+  Future<void> _loadConversationFlags(String currentUserId) async {
+    if (!LocalChatDb.instance.isInitialized) return;
+    try {
+      final flags = await LocalChatDb.instance.getConversationFlags(currentUserId);
+      if (_syncedUserId != currentUserId) return;
+      _conversationFlags
+        ..clear()
+        ..addAll(flags);
+      _sortConversations();
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  /// 置顶会话统一排在列表最前方，其余按最近活动时间倒序
+  void _sortConversations() {
+    _recentConversations.sort((a, b) {
+      final aPinned = isPinned(a.partner.id) ? 1 : 0;
+      final bPinned = isPinned(b.partner.id) ? 1 : 0;
+      if (aPinned != bPinned) return bPinned.compareTo(aPinned);
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
+  }
+
+  /// 设置或取消置顶会话
+  Future<void> setConversationPinned(
+    String currentUserId,
+    String partnerId,
+    bool pinned,
+  ) async {
+    final flags = _conversationFlags[partnerId] ?? const ConversationFlags();
+    _conversationFlags[partnerId] = flags.copyWith(isPinned: pinned);
+    if (LocalChatDb.instance.isInitialized) {
+      await LocalChatDb.instance
+          .setConversationFlag(currentUserId, partnerId, isPinned: pinned);
+    }
+    _sortConversations();
+    notifyListeners();
+  }
+
+  /// 设置或取消消息免打扰
+  Future<void> setConversationMuted(
+    String currentUserId,
+    String partnerId,
+    bool muted,
+  ) async {
+    final flags = _conversationFlags[partnerId] ?? const ConversationFlags();
+    _conversationFlags[partnerId] = flags.copyWith(isMuted: muted);
+    if (LocalChatDb.instance.isInitialized) {
+      await LocalChatDb.instance
+          .setConversationFlag(currentUserId, partnerId, isMuted: muted);
+    }
+    notifyListeners();
+  }
+
+  /// 清空与指定联系人的聊天记录（服务端数据库 + 本地缓存）
+  ///
+  /// 返回 false 表示服务端同步失败（本地仍已完成清理）。
+  Future<bool> clearChatHistory(String currentUserId, String partnerId) async {
+    bool remoteSucceeded = true;
+    try {
+      await _chatRepo.clearChatHistory(currentUserId, partnerId);
+    } catch (_) {
+      remoteSucceeded = false;
+    }
+
+    if (LocalChatDb.instance.isInitialized) {
+      await LocalChatDb.instance.deleteMessages(currentUserId, partnerId);
+      await LocalChatDb.instance.deleteConversation(currentUserId, partnerId);
+    }
+
+    _conversationFlags.remove(partnerId);
+    if (_activePartnerId == partnerId) {
+      _messages = [];
+    }
+    _recentConversations.removeWhere((c) => c.partner.id == partnerId);
+    notifyListeners();
+    return remoteSucceeded;
   }
 
   /// 加载联系人列表
@@ -190,10 +282,14 @@ class ChatViewModel extends ChangeNotifier {
     _isLoadingContacts = true;
     notifyListeners();
 
-    _contacts = await _chatRepo.getAllContacts(currentUserId);
-
-    _isLoadingContacts = false;
-    notifyListeners();
+    try {
+      _contacts = await _chatRepo.getAllContacts(currentUserId);
+    } catch (_) {
+      // 请求失败时保留原列表，避免联系人区永远停在加载中
+    } finally {
+      _isLoadingContacts = false;
+      notifyListeners();
+    }
   }
 
   /// 联系人部分专属：通过刷新按钮向后端数据库发起查询
@@ -201,10 +297,14 @@ class ChatViewModel extends ChangeNotifier {
     _isRefreshingContacts = true;
     notifyListeners();
 
-    _contacts = await _chatRepo.refreshContactsFromDatabase(currentUserId);
-
-    _isRefreshingContacts = false;
-    notifyListeners();
+    try {
+      _contacts = await _chatRepo.refreshContactsFromDatabase(currentUserId);
+    } catch (_) {
+      // 刷新失败时保留原列表，由下拉手势再次触发
+    } finally {
+      _isRefreshingContacts = false;
+      notifyListeners();
+    }
   }
 
   /// 进入与特定联系人的单聊会话 (断网秒开 + 后台静默增量刷新 + 双向会话实时同步)

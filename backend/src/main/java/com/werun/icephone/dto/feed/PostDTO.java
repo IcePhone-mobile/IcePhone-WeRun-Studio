@@ -28,5 +28,7 @@ public class PostDTO implements Serializable {
     private Integer likeCount;
     private Boolean isLiked;
     private Integer commentCount;
+    private Boolean isPinned;
+    private LocalDateTime pinnedAt;
     private LocalDateTime createdAt;
 }
