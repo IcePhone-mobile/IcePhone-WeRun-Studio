@@ -4,6 +4,7 @@ import 'package:icephone_mobile/data/mock/mock_auth_repository.dart';
 import 'package:icephone_mobile/data/mock/mock_data.dart';
 import 'package:icephone_mobile/data/mock/mock_feed_repository.dart';
 import 'package:icephone_mobile/data/models/post_model.dart';
+import 'package:icephone_mobile/data/models/user_model.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/feed_viewmodel.dart';
 import 'package:icephone_mobile/views/common/pinned_badge.dart';
@@ -247,6 +248,57 @@ void main() {
       expect(find.byTooltip('取消置顶'), findsNothing);
       expect(find.byTooltip('删除动态'), findsNothing);
     });
+
+    testWidgets('Long pinned student info does not overflow the feed card',
+        (tester) async {
+      _useNarrowPhoneScreen(tester);
+      final longPost = _longStudentPost();
+      final repository = MockFeedRepository();
+      await tester.runAsync(() async {
+        await repository.createPost(longPost);
+      });
+      final feedVm = FeedViewModel(feedRepository: repository);
+
+      await tester.pumpWidget(
+        _buildFeedApp(userId: 'u_teacher_1', feedVm: feedVm),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(PinnedBadge), findsOneWidget);
+      expect(find.text(longPost.authorName), findsOneWidget);
+      expect(find.text(longPost.department), findsOneWidget);
+    });
+
+    testWidgets('Long pinned student info does not overflow the detail header',
+        (tester) async {
+      _useNarrowPhoneScreen(tester);
+      final longPost = _longStudentPost();
+      final feedVm = FeedViewModel(feedRepository: MockFeedRepository());
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(
+              value: _authFor('u_teacher_1'),
+            ),
+            ChangeNotifierProvider.value(value: feedVm),
+          ],
+          child: MaterialApp(
+            home: PostDetailView(post: longPost),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(PinnedBadge), findsOneWidget);
+      expect(find.text(longPost.authorName), findsOneWidget);
+      expect(find.text(longPost.department), findsOneWidget);
+    });
   });
 }
 
@@ -257,6 +309,29 @@ void _usePhoneScreen(WidgetTester tester) {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
   });
+}
+
+void _useNarrowPhoneScreen(WidgetTester tester) {
+  tester.view.physicalSize = const Size(360, 800);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+}
+
+PostModel _longStudentPost() {
+  return PostModel(
+    id: 'post_long_student_info',
+    authorId: 'u_student_1',
+    authorName: '欧阳娜娜欧阳娜娜欧阳娜娜欧阳娜娜',
+    authorRole: UserRole.student,
+    department: '哈尔滨工业大学学生组织青年志愿者协会新媒体运营中心 · 小程序端',
+    content: '学生信息文案过长时的置顶动态展示测试',
+    isPinned: true,
+    pinnedAt: DateTime(2026, 12, 17, 10),
+    createdAt: DateTime(2026, 12, 16, 10),
+  );
 }
 
 AuthViewModel _authFor(String userId) {

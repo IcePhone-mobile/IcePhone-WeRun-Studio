@@ -242,12 +242,16 @@ class _FeedListViewState extends State<FeedListView> {
                         const SizedBox(height: 2),
                         Row(
                           children: [
-                            Text(
-                              post.department,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: theme.colorScheme.secondary
-                                    .withValues(alpha: 0.7),
+                            Expanded(
+                              child: Text(
+                                post.department,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: theme.colorScheme.secondary
+                                      .withValues(alpha: 0.7),
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
