@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:icephone_mobile/data/models/post_model.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/feed_viewmodel.dart';
-import 'package:icephone_mobile/views/common/app_avatar.dart';
 import 'package:icephone_mobile/views/common/empty_state.dart';
+import 'package:icephone_mobile/views/common/member_avatar_link.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -124,7 +124,8 @@ class _CommentSheetState extends State<CommentSheet> {
                           return Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              AppAvatar(
+                              MemberAvatarLink(
+                                userId: c.userId,
                                 name: c.userName,
                                 gender: c.userGender,
                                 size: 36,

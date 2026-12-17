@@ -6,8 +6,8 @@ import 'package:icephone_mobile/data/models/post_model.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/feed_viewmodel.dart';
 import 'package:icephone_mobile/views/common/animated_like_button.dart';
-import 'package:icephone_mobile/views/common/app_avatar.dart';
 import 'package:icephone_mobile/views/common/app_background.dart';
+import 'package:icephone_mobile/views/common/member_avatar_link.dart';
 import 'package:icephone_mobile/views/common/pinned_badge.dart';
 import 'package:icephone_mobile/views/common/role_badge.dart';
 import 'package:intl/intl.dart';
@@ -303,7 +303,8 @@ class _PostDetailViewState extends State<PostDetailView> {
                 // 1. 作者卡片与头部信息
                 Row(
                   children: [
-                    AppAvatar(
+                    MemberAvatarLink(
+                      userId: currentPost.authorId,
                       name: currentPost.authorName,
                       gender: currentPost.authorGender,
                       size: 46,
@@ -708,7 +709,8 @@ class _PostDetailViewState extends State<PostDetailView> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AppAvatar(
+        MemberAvatarLink(
+          userId: comment.userId,
           name: comment.userName,
           gender: comment.userGender,
           size: 36,

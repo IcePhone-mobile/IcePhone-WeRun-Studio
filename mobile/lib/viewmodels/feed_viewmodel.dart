@@ -46,7 +46,10 @@ class FeedViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> toggleLike(String postId, String userId) async {
+  /// 切换点赞状态
+  /// 返回后端确认后的最新动态，供本列表以外的页面同步同一条数据
+  /// 失败返回 null，此时动态流自身已回滚
+  Future<PostModel?> toggleLike(String postId, String userId) async {
     // 乐观局部更新
     final index = _posts.indexWhere((p) => p.id == postId);
     if (index != -1) {
@@ -69,9 +72,11 @@ class FeedViewModel extends ChangeNotifier {
         _posts[idx] = updated;
         notifyListeners();
       }
+      return updated;
     } catch (_) {
       // 失败时回滚
       await loadPosts();
+      return null;
     }
   }
 

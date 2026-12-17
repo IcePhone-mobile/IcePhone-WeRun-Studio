@@ -6,8 +6,8 @@ import 'package:icephone_mobile/data/models/message_model.dart';
 import 'package:icephone_mobile/data/models/user_model.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/chat_viewmodel.dart';
-import 'package:icephone_mobile/views/common/app_avatar.dart';
 import 'package:icephone_mobile/views/common/app_background.dart';
+import 'package:icephone_mobile/views/common/member_avatar_link.dart';
 import 'package:icephone_mobile/views/common/role_badge.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -222,10 +222,12 @@ class _ChatDetailViewState extends State<ChatDetailView> {
           titleSpacing: 0,
           title: Row(
             children: [
-              AppAvatar(
+              MemberAvatarLink(
+                userId: widget.partner.id,
                 name: widget.partner.name,
                 gender: widget.partner.gender,
                 size: 36,
+                openedFromOwnChat: true,
               ),
               const SizedBox(width: 10),
               Column(
@@ -578,7 +580,13 @@ class _ChatDetailViewState extends State<ChatDetailView> {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           if (!isMe) ...[
-            AppAvatar(name: partner.name, gender: partner.gender, size: 36),
+            MemberAvatarLink(
+              userId: partner.id,
+              name: partner.name,
+              gender: partner.gender,
+              size: 36,
+              openedFromOwnChat: true,
+            ),
             const SizedBox(width: 8),
           ],
           if (isMe && msg.status != MessageStatus.success) ...[
@@ -667,7 +675,8 @@ class _ChatDetailViewState extends State<ChatDetailView> {
           ),
           if (isMe) ...[
             const SizedBox(width: 8),
-            AppAvatar(
+            MemberAvatarLink(
+              userId: currentUser.id,
               name: currentUser.name,
               gender: currentUser.gender,
               size: 36,
