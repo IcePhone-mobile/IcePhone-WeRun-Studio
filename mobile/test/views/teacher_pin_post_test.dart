@@ -142,7 +142,8 @@ void main() {
       expect(feedVm.posts.first.id, targetId);
       expect(feedVm.posts.first.isPinned, isTrue);
       expect(find.byType(PinnedBadge), findsOneWidget);
-      expect(find.text('动态已置顶'), findsOneWidget);
+      expect(find.text('动态已置顶'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
     });
 
     testWidgets('Teacher unpins a post from the feed list', (tester) async {
@@ -168,7 +169,8 @@ void main() {
       expect(feedVm.posts.first.isPinned, isFalse);
       expect(feedVm.postById('post_2')?.isPinned, isFalse);
       expect(find.byType(PinnedBadge), findsNothing);
-      expect(find.text('已取消置顶'), findsOneWidget);
+      expect(find.text('已取消置顶'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
     });
 
     testWidgets('Teacher toggles pin from the post detail app bar',
@@ -201,11 +203,8 @@ void main() {
       expect(feedVm.postById('post_2')?.isPinned, isTrue);
       expect(find.byType(PinnedBadge), findsOneWidget);
       expect(find.byTooltip('取消置顶'), findsOneWidget);
-      expect(find.text('动态已置顶'), findsOneWidget);
-
-      final scaffoldContext = tester.element(find.byType(Scaffold).first);
-      ScaffoldMessenger.of(scaffoldContext).clearSnackBars();
-      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('动态已置顶'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
 
       await tester.tap(find.byTooltip('取消置顶'));
       await tester.pump(const Duration(milliseconds: 200));
@@ -214,7 +213,8 @@ void main() {
       expect(feedVm.postById('post_2')?.isPinned, isFalse);
       expect(find.byType(PinnedBadge), findsNothing);
       expect(find.byTooltip('置顶动态'), findsOneWidget);
-      expect(find.text('已取消置顶'), findsOneWidget);
+      expect(find.text('已取消置顶'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
     });
 
     testWidgets('Student sees the pinned badge but no actions in detail',
