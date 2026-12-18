@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.werun.icephone.common.exception.BusinessException;
+import com.werun.icephone.common.member.MemberDepartment;
 import com.werun.icephone.dto.feed.CommentDTO;
 import com.werun.icephone.dto.feed.CreateCommentRequest;
 import com.werun.icephone.dto.feed.CreatePostRequest;
@@ -364,11 +365,7 @@ public class FeedServiceImpl implements FeedService {
             authorName = author.getName();
             authorGender = author.getGender();
             authorRole = author.getRole();
-            if (StringUtils.hasText(author.getOrganization())) {
-                department = author.getOrganization() + " · " + author.getSubDepartment();
-            } else {
-                department = author.getSubDepartment();
-            }
+            department = MemberDepartment.display(authorRole, author.getOrganization());
         }
 
         return PostDTO.builder()
@@ -377,6 +374,7 @@ public class FeedServiceImpl implements FeedService {
                 .authorName(authorName)
                 .authorGender(authorGender)
                 .authorRole(authorRole)
+                .authorDepartmentLead(author != null && Boolean.TRUE.equals(author.getDepartmentLead()))
                 .department(department)
                 .content(post.getContent())
                 .images(images)
@@ -397,7 +395,11 @@ public class FeedServiceImpl implements FeedService {
         if (author != null) {
             userName = author.getName();
             userGender = author.getGender();
-            userRole = "TEACHER".equalsIgnoreCase(author.getRole()) ? "教师" : "学生";
+            if ("TEACHER".equalsIgnoreCase(author.getRole())) {
+                userRole = MemberDepartment.STAFF_LABEL;
+            } else if (Boolean.TRUE.equals(author.getDepartmentLead())) {
+                userRole = "部门负责人";
+            }
         }
 
         return CommentDTO.builder()

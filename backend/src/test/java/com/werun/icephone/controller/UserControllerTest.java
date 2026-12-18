@@ -100,6 +100,23 @@ class UserControllerTest {
     }
 
     @Test
+    @DisplayName("旧学生账号通过新版修改部门时清除历史技术方向")
+    void testChangeDepartmentWithoutLegacySubDepartment() throws Exception {
+        String bearer = "Bearer " + obtainToken("13800000001", "123456");
+
+        mockMvc.perform(put("/api/user/profile").header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"organization\":\"IcePhone\"}"))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.organization").value("IcePhone"));
+
+        mockMvc.perform(get("/api/user/me").header("Authorization", bearer))
+                .andExpect(jsonPath("$.data.organization").value("IcePhone"))
+                .andExpect(jsonPath("$.data.subDepartment").doesNotExist())
+                .andExpect(jsonPath("$.data.departmentLead").value(false));
+    }
+
+    @Test
     @DisplayName("成功获取通讯录全体成员列表且按教师/部门有序排列")
     void testGetAllContacts() throws Exception {
         String token = obtainToken("13900000001", "123456"); // 教师登录

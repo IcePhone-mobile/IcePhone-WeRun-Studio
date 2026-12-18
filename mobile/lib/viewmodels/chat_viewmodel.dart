@@ -62,6 +62,18 @@ class ChatViewModel extends ChangeNotifier {
   List<ConversationModel> get conversations => _recentConversations;
   List<ConversationModel> get recentConversations => _recentConversations;
   List<UserModel> get contacts => _contacts;
+
+  Map<String, List<UserModel>> get contactGroups {
+    final groups = <String, List<UserModel>>{
+      for (final department in DepartmentConstants.studentOrganizations)
+        department: [],
+      DepartmentConstants.teacherDept: [],
+    };
+    for (final contact in _contacts) {
+      groups.putIfAbsent(contact.department, () => []).add(contact);
+    }
+    return groups;
+  }
   List<MessageModel> get messages => _messages;
   String? get activePartnerId => _activePartnerId;
   String? get syncedUserId => _syncedUserId;

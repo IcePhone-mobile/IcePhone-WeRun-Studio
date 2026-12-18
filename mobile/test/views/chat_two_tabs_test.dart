@@ -57,11 +57,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // 验证联系人按指定分类规则完整呈现
-      expect(find.text('WeRun · 前端'), findsOneWidget);
-      expect(find.text('WeRun · 后端'), findsOneWidget);
-      expect(find.text('IcePhone · 移动端'), findsOneWidget);
-      expect(find.text('IcePhone · 小程序端'), findsOneWidget);
-      expect(find.text('教师'), findsOneWidget);
+      expect(find.text('WeRun'), findsOneWidget);
+      expect(find.text('IcePhone'), findsOneWidget);
+      expect(chatVm.contactGroups.keys, ['IcePhone', 'WeRun', '管理员/教师']);
+      expect(find.text('管理员/教师'), findsWidgets);
     });
 
     testWidgets(
@@ -102,7 +101,7 @@ void main() {
       await tester.tap(find.text('联系人'));
       await tester.pumpAndSettle();
 
-      // 联系人列表中应存在“林嘉怡” (IcePhone · 小程序端)
+      // 联系人列表中应存在“林嘉怡” (IcePhone)
       expect(find.text('林嘉怡'), findsOneWidget);
 
       // 点击林嘉怡所在的整行卡片或“发消息”按钮进入聊天详情

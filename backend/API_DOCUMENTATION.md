@@ -90,30 +90,24 @@ Authorization: Bearer <您的JWT_Token>
 ```
 
 ### 1.4 组织部门与角色约束规则
-系统强制约束成员组织分类，不可随意填写：
-- **角色 (`role`)**：
-  - `STUDENT`：学生
-  - `TEACHER`：教师
-- **学生组织架构规则**：
-  - `organization`（一级组织）：必须为 `WeRun` 或 `IcePhone`；
-  - `subDepartment`（二级方向）：
-    - 若一级组织为 `WeRun`，二级方向必须为 `前端` 或 `后端`；
-    - 若一级组织为 `IcePhone`，二级方向必须为 `移动端` 或 `小程序端`。
-- **教师分类规则**：
-  - `organization` 固定为 `null`；
-  - `subDepartment` 固定为 `教师`。
+- `role: STUDENT`：学生，`organization` 为 `IcePhone` 或 `WeRun`。`UserDTO.departmentLead: true` 表示已生效的部门负责人资格；负责人仍是 `STUDENT`，不能访问现有动态数据看板，也不能删帖或置顶。
+- `role: TEACHER`：管理员/教师，`organization: null`、`departmentLead: false`。保留现有教师权限，不拆出新的管理员角色。
+- `subDepartment` 已废弃，支持旧客户端读取历史数据和提交兼容值，可为 `null`；新版不发送、不展示此字段。不能根据历史二级方向或简介推断负责人。
+- 成员资料统一使用 `UserDTO`：注册、登录、本人资料、联系人详情、通讯录和会话 `partner` 中的 `departmentLead` 均为布尔值，不返回任何邀请信息。
 
 ### 1.5 预置系统演示账号
 初始密码统一为：**`123456`**
 
-| 姓名 | 手机号 (登录账号) | 身份角色 | 一级组织 | 二级技术方向 | 学号/工号 | 头像末字 |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **李云泽** | `13800000001` | 学生 (`STUDENT`) | `WeRun` | `前端` | 20230101 | 泽 (浅蓝底) |
-| **苏晓月** | `13800000002` | 学生 (`STUDENT`) | `WeRun` | `后端` | 20230102 | 月 (浅红底) |
-| **陈皓宇** | `13800000003` | 学生 (`STUDENT`) | `IcePhone` | `移动端` | 20230205 | 宇 (浅蓝底) |
-| **林嘉怡** | `13800000004` | 学生 (`STUDENT`) | `IcePhone` | `小程序端` | 20230312 | 怡 (浅红底) |
-| **周明辉** | `13900000001` | 教师 (`TEACHER`) | - | `教师` | T10086 | 辉 (浅蓝底) |
-| **王振** | `13900000002` | 教师 (`TEACHER`) | - | `教师` | T10087 | 振 (浅蓝底) |
+以下均为演示账号；学生默认不是部门负责人。生产环境在开放服务前必须停用或更换演示账号的默认密码并撤销演示会话，尤其是具备教师权限的演示账号。
+
+| 姓名 | 手机号 (登录账号) | 身份角色 | 所属部门 | 学号/工号 | 头像末字 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **李云泽** | `13800000001` | 学生 (`STUDENT`) | `WeRun` | 20230101 | 泽 (浅蓝底) |
+| **苏晓月** | `13800000002` | 学生 (`STUDENT`) | `WeRun` | 20230102 | 月 (浅红底) |
+| **陈皓宇** | `13800000003` | 学生 (`STUDENT`) | `IcePhone` | 20230205 | 宇 (浅蓝底) |
+| **林嘉怡** | `13800000004` | 学生 (`STUDENT`) | `IcePhone` | 20230312 | 怡 (浅红底) |
+| **周明辉** | `13900000001` | 管理员/教师 (`TEACHER`) | - | T10086 | 辉 (浅蓝底) |
+| **王振** | `13900000002` | 管理员/教师 (`TEACHER`) | - | T10087 | 振 (浅蓝底) |
 
 ---
 
@@ -150,6 +144,7 @@ Authorization: Bearer <您的JWT_Token>
       "gender": 1,
       "role": "STUDENT",
       "organization": "WeRun",
+      "departmentLead": false,
       "subDepartment": "前端",
       "studentOrTeacherId": "20230101",
       "email": "liyunze@hit.edu.cn",
@@ -165,37 +160,36 @@ Authorization: Bearer <您的JWT_Token>
 ---
 
 ### 2.2 新成员注册
-- **路径**：`POST /api/auth/register`
-- **鉴权要求**：无需 Token（公开接口）
-- **请求头**：`Content-Type: application/json`
-- **请求体 (Request Body)**：
-```json
-{
-  "phone": "13711112222",
-  "password": "password123",
-  "name": "张小东",
-  "gender": 1,
-  "role": "STUDENT",
-  "organization": "WeRun",
-  "subDepartment": "前端",
-  "studentOrTeacherId": "20230999",
-  "email": "zhangxd@hit.edu.cn",
-  "bio": "热爱开源与极客探索"
-}
-```
-- **参数说明**：
-  - `phone` (String, 必填)：11位手机号（唯一索引，已注册会拦截）
-  - `password` (String, 必填)：长度 6~32 位
-  - `name` (String, 必填)：真实姓名，长度 2~20 字
-  - `gender` (Integer, 必填)：`1`=男（浅蓝头像底），`2`=女（浅红头像底）
-  - `role` (String, 必填)：`STUDENT` 或 `TEACHER`
-  - `organization` (String, 学生必填)：`WeRun` 或 `IcePhone`（教师为 `null`）
-  - `subDepartment` (String, 必填)：`前端` / `后端` / `移动端` / `小程序端` / `教师`
-  - `studentOrTeacherId` (String, 选填)：学号或工号
-  - `email` (String, 选填)：有效邮箱格式
-  - `bio` (String, 选填)：个人简介
-- **响应体示例 (200 OK)**：
-  返回已注册用户的完整资料与生成的 JWT Token（直接登录闭环）。
+
+- **路径**：`POST /api/auth/register`，无需 Access Token，使用 `Content-Type: application/json`。
+- **公共字段**：`phone`（11 位且唯一）、`password`（6～32 字符且不超过 72 个 UTF-8 字节）、`name`（2～20 字）、`gender`（`1` 男，`2` 女）必填；`studentOrTeacherId`、`email`、`bio` 选填。
+- **按身份提交**：
+
+  | 身份 | 请求字段 |
+  | --- | --- |
+  | 普通学生 | `role: "STUDENT"`、`organization: "IcePhone"` 或 `"WeRun"`；`departmentLead` 省略或为 `false`，不传 `inviteCode`。 |
+  | 部门负责人 | `role: "STUDENT"`、`departmentLead: true`、`organization` 为邀请绑定部门，`inviteCode` 为部门负责人邀请。 |
+  | 管理员/教师 | `role: "TEACHER"`、`inviteCode` 为管理员/教师邀请；不传 `organization` 和 `departmentLead`，个人资料字段不变。 |
+
+- **请求示例（负责人）**：
+
+  ```json
+  {
+    "phone": "13711112222",
+    "password": "password123",
+    "name": "演示成员",
+    "gender": 1,
+    "role": "STUDENT",
+    "organization": "WeRun",
+    "departmentLead": true,
+    "inviteCode": "<由发放人私下提供的 43 字符邀请码>"
+  }
+  ```
+
+- **成功**：返回与登录一致的双 Token 和 `user`，邀请码不回传。邀请在注册事务内原子核销；注册未提交不消耗邀请。
+- **错误**：缺失邀请、无效、过期、已使用或与身份/部门不符，返回业务 `code: 403`；部门不合法或组合不合法（例如 `TEACHER` 同时勾选负责人）返回 `400`。不向客户端透露某个邀请的实际受邀身份或部门。
+- **兼容**：旧学生客户端仍可提交匹配的 `subDepartment`；旧版管理员/教师注册没有邀请入口，不能继续注册，但既有账号可正常登录。新版配套发出前不要用无邀请模式作为临时回退。
+- **发放**：由有数据库操作权限的受信任人员通过 [邀请发放说明](scripts/REGISTRATION_INVITES.md) 发放。没有公共发放接口，也不授予普通教师发放管理员/教师邀请的权力。
 
 ---
 
@@ -232,6 +226,7 @@ Authorization: Bearer <您的JWT_Token>
     "gender": 1,
     "role": "STUDENT",
     "organization": "WeRun",
+    "departmentLead": false,
     "subDepartment": "前端",
     "studentOrTeacherId": "20230101",
     "email": "liyunze@hit.edu.cn",
@@ -255,12 +250,12 @@ Authorization: Bearer <您的JWT_Token>
   "bio": "全栈技术探索中",
   "email": "yunze_new@hit.edu.cn",
   "phone": "13800000001",
-  "organization": "WeRun",
-  "subDepartment": "前端"
+  "organization": "WeRun"
 }
 ```
 - **参数说明**：
-  - 传入的非空字段将被更新；可用于更改姓名、个性签名、邮箱、部门归属或更换手机号。
+  - 普通学生可以修改一级部门；部门负责人提交其他部门返回业务 `403`，不能把权限带到另一个部门；管理员/教师无所属学生部门。
+  - `role`、`departmentLead` 和邀请不能在资料编辑中修改或生效。新版不发送 `subDepartment`；普通学生切换部门时未发送该字段，清除旧方向。其他资料规则不变。
 - **响应体示例 (200 OK)**：返回更新后的最新 `UserDTO`。
 
 ---
@@ -268,7 +263,7 @@ Authorization: Bearer <您的JWT_Token>
 ### 3.3 获取组织全体通讯录列表
 - **路径**：`GET /api/user/contacts`
 - **鉴权要求**：需要 Token
-- **功能说明**：返回所有成员列表，后端已按【指导教师置顶 -> WeRun (前端/后端) -> IcePhone (移动端/小程序端)】排序，前端可直接分组展示。
+- **功能说明**：返回所有成员，按角色、一级部门和姓名排序。新版按 `IcePhone`、`WeRun`、`管理员/教师` 展示，不根据历史方向分组。
 - **响应体示例 (200 OK)**：
 ```json
 {
@@ -280,6 +275,7 @@ Authorization: Bearer <您的JWT_Token>
       "name": "周明辉",
       "role": "TEACHER",
       "organization": null,
+      "departmentLead": false,
       "subDepartment": "教师",
       "avatarChar": "辉",
       "phone": "13900000001",
@@ -290,6 +286,7 @@ Authorization: Bearer <您的JWT_Token>
       "name": "李云泽",
       "role": "STUDENT",
       "organization": "WeRun",
+      "departmentLead": false,
       "subDepartment": "前端",
       "avatarChar": "泽"
     }
@@ -304,7 +301,7 @@ Authorization: Bearer <您的JWT_Token>
 - **路径**：`GET /api/user/{id}`
 - **鉴权要求**：需要 Token
 - **路径参数**：`id` (String, 必填) - 用户主键 ID，如 `u_student_2`
-- **响应体示例 (200 OK)**：返回该成员的公开资料。
+- **响应体示例 (200 OK)**：返回该成员的 `UserDTO`，角色、部门和负责人字段与通讯录一致。
 
 ---
 
@@ -336,6 +333,7 @@ Authorization: Bearer <您的JWT_Token>
         "name": "周明辉",
         "gender": 1,
         "role": "TEACHER",
+        "departmentLead": false,
         "subDepartment": "教师",
         "avatarChar": "辉"
       },
@@ -655,7 +653,8 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
         "authorName": "李云泽",
         "authorGender": 1,
         "authorRole": "STUDENT",
-        "department": "WeRun · 前端",
+        "authorDepartmentLead": false,
+        "department": "WeRun",
         "content": "【WeRun Studio 进展】全新登录注册与即时通讯模块上线，严格遵守头像规范与双栏联系人架构！🚀",
         "images": [
           "https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=600&q=80",
@@ -695,7 +694,8 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
     "authorName": "李云泽",
     "authorGender": 1,
     "authorRole": "STUDENT",
-    "department": "WeRun · 前端",
+    "authorDepartmentLead": false,
+    "department": "WeRun",
     "content": "【WeRun Studio 进展】全新登录注册与即时通讯模块上线，严格遵守头像规范与双栏联系人架构！🚀",
     "images": [
       "https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=600&q=80"
@@ -737,7 +737,8 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
     "authorName": "李云泽",
     "authorGender": 1,
     "authorRole": "STUDENT",
-    "department": "WeRun · 前端",
+    "authorDepartmentLead": false,
+    "department": "WeRun",
     "content": "【IcePhone 移动端】Flutter 架构重构阶段性验收完毕，毛玻璃导航与平滑切页已全面适配！",
     "images": [
       "https://example.com/uploads/20261018/shot1.png"
@@ -795,7 +796,7 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
     "userId": "u_teacher_1",
     "userName": "周明辉",
     "userGender": 1,
-    "userRole": "教师",
+    "userRole": "管理员/教师",
     "content": "架构分层很清晰，继续保持！",
     "parentId": null,
     "createdAt": "2026-10-18T16:32:00"
@@ -822,7 +823,7 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
       "userId": "u_teacher_1",
       "userName": "周明辉",
       "userGender": 1,
-      "userRole": "教师",
+      "userRole": "管理员/教师",
       "content": "架构解耦清晰，没有冗余的花哨动画，符合学术组织质感，继续保持！",
       "parentId": null,
       "createdAt": "2026-10-18T14:20:00"
@@ -894,9 +895,9 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
 ## 七、 教师端数据看板模块 (`/api/stats`)
 
-本模块为教师端专属大盘，支持多维度汇总各系部/技术方向学生的发帖活跃度、互动获赞获评统计，支持排行榜展示、穿透查看学生发帖详情，以及报表导出。
+本模块为管理员/教师专属，按 `IcePhone`、`WeRun` 或全部部门汇总学生发帖和互动数据，并支持下钻和 CSV 导出。指标计算不变。
 
-> ⚠️ **权限说明**：全系接口严格要求当前登录用户角色为 `TEACHER`。若学生角色尝试访问，统一返回 `403 Forbidden` (`{"code": 403, "message": "仅教师具备访问数据看板的权限"}`)。
+> ⚠️ **权限说明**：所有接口要求当前登录用户角色为 `TEACHER`。普通学生和部门负责人都返回业务 `code: 403`，包括列表、概览、下钻和导出。
 
 ### 7.1 获取学生月度发帖排行榜与互动明细
 - **请求方式**：`GET`
@@ -906,7 +907,7 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
   | 参数名 | 类型 | 必填 | 默认值 | 说明 |
   | :--- | :--- | :--- | :--- | :--- |
   | `month` | `string` | 否 | 当前月份 (如 `2026-10`) | 统计月份，格式为 `YYYY-MM` |
-  | `department` | `string` | 否 | 全部部门 | 部门筛选，如 `WeRun · 前端`、`IcePhone · 移动端` 或 `全部部门` |
+  | `department` | `string` | 否 | 全部部门 | 部门筛选：`IcePhone`、`WeRun`、`全部部门`。旧方向筛选仍可查询有历史方向的账号，不扩展到整个部门 |
 - **响应示例**：
 ```json
 {
@@ -917,7 +918,7 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
       "userId": "u_student_1",
       "userName": "李云泽",
       "gender": 1,
-      "department": "WeRun · 前端",
+      "department": "WeRun",
       "studentNo": "20230101",
       "month": "2026-10",
       "postCount": 12,
@@ -929,7 +930,7 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
       "userId": "u_student_2",
       "userName": "苏晓月",
       "gender": 2,
-      "department": "WeRun · 后端",
+      "department": "WeRun",
       "studentNo": "20230102",
       "month": "2026-10",
       "postCount": 9,
@@ -970,7 +971,7 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
       "userId": "u_student_1",
       "userName": "李云泽",
       "gender": 1,
-      "department": "WeRun · 前端",
+      "department": "WeRun",
       "studentNo": "20230101",
       "month": "2026-10",
       "postCount": 12,
@@ -1005,7 +1006,7 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
   - **防乱码保障**：文件最前端内置标准 UTF-8 BOM (`\uFEFF`)，Windows 系统下使用 Microsoft Excel 或 WPS 双击打开 100% 正常显示无乱码。
 - **报表包含表头**：
   ```csv
-  学号,姓名,性别,所属组织,技术方向,统计月份,月度发帖量,累计获赞数,累计获评数,最近发帖时间
+  学号,姓名,性别,所属部门,统计月份,月度发帖量,累计获赞数,累计获评数,最近发帖时间
   ```
 
 ---

@@ -137,6 +137,7 @@ class FeedViewModel extends ChangeNotifier {
       authorName: author.name,
       authorGender: author.gender,
       authorRole: author.role,
+      authorDepartmentLead: author.isDepartmentLead,
       department: author.department,
       content: content.trim(),
       images: images,
@@ -187,7 +188,7 @@ class FeedViewModel extends ChangeNotifier {
       userId: author.id,
       userName: author.name,
       userGender: author.gender,
-      userRole: author.role.label,
+      userRole: author.role.memberLabel(departmentLead: author.isDepartmentLead),
       content: content.trim(),
       createdAt: DateTime.now(),
     );

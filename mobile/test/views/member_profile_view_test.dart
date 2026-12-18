@@ -59,7 +59,7 @@ void main() {
 
       // 1. 资料卡片呈现姓名、部门、学号
       expect(find.text('苏晓月'), findsWidgets);
-      expect(find.text('WeRun · 后端'), findsWidgets);
+      expect(find.text('WeRun'), findsWidgets);
       expect(find.textContaining('20230102'), findsOneWidget);
 
       // 2. 查看他人时必须出现发消息按钮
@@ -67,6 +67,17 @@ void main() {
 
       // 3. 动态区标题为第三人称
       expect(find.text('TA 发布的动态'), findsOneWidget);
+    });
+
+    testWidgets('联系人主页显示部门负责人而非管理员/教师', (tester) async {
+      final original = MockData.users[1];
+      MockData.users[1] = original.copyWith(departmentLead: true);
+      addTearDown(() => MockData.users[1] = original);
+      await tester.pumpWidget(buildSubject(original.id));
+      await tester.pumpAndSettle();
+      expect(find.text('部门负责人'), findsOneWidget);
+      expect(find.text('管理员/教师'), findsNothing);
+      expect(find.text('WeRun'), findsWidgets);
     });
 
     testWidgets('查看自己的主页时隐藏发消息入口', (WidgetTester tester) async {

@@ -6,6 +6,7 @@ class PostModel {
   final String authorName;
   final UserGender authorGender;
   final UserRole authorRole;
+  final bool authorDepartmentLead;
   final String department;
   final String content;
   final List<String> images;
@@ -22,6 +23,7 @@ class PostModel {
     required this.authorName,
     this.authorGender = UserGender.male,
     required this.authorRole,
+    this.authorDepartmentLead = false,
     required this.department,
     required this.content,
     this.images = const [],
@@ -39,6 +41,7 @@ class PostModel {
     String? authorName,
     UserGender? authorGender,
     UserRole? authorRole,
+    bool? authorDepartmentLead,
     String? department,
     String? content,
     List<String>? images,
@@ -56,6 +59,7 @@ class PostModel {
       authorName: authorName ?? this.authorName,
       authorGender: authorGender ?? this.authorGender,
       authorRole: authorRole ?? this.authorRole,
+      authorDepartmentLead: authorDepartmentLead ?? this.authorDepartmentLead,
       department: department ?? this.department,
       content: content ?? this.content,
       images: images ?? this.images,
@@ -109,7 +113,11 @@ class PostModel {
       authorName: json['authorName'] as String? ?? '未知用户',
       authorGender: gender,
       authorRole: role,
-      department: json['department'] as String? ?? '未知部门',
+      authorDepartmentLead: role.isStudent && json['authorDepartmentLead'] == true,
+      department: role.isTeacher
+          ? DepartmentConstants.teacherDept
+          : DepartmentConstants.parseStudentOrganization(json['department'] as String?) ??
+                DepartmentConstants.unknown,
       content: json['content'] as String? ?? '',
       images: imgs,
       likeCount: (json['likeCount'] as num?)?.toInt() ?? 0,

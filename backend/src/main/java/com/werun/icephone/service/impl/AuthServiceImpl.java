@@ -2,6 +2,7 @@ package com.werun.icephone.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.werun.icephone.common.exception.BusinessException;
+import com.werun.icephone.common.member.MemberDepartment;
 import com.werun.icephone.dto.auth.AuthResponse;
 import com.werun.icephone.dto.auth.LoginRequest;
 import com.werun.icephone.dto.auth.RefreshTokenRequest;
@@ -12,6 +13,8 @@ import com.werun.icephone.entity.UserEntity;
 import com.werun.icephone.mapper.UserMapper;
 import com.werun.icephone.service.AuthService;
 import com.werun.icephone.service.AuthSessionService;
+import com.werun.icephone.service.RegistrationInviteService;
+import com.werun.icephone.service.RegistrationInviteService.Grant;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -21,8 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
-import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @Slf4j
@@ -33,15 +35,13 @@ public class AuthServiceImpl implements AuthService {
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
     private final AuthSessionService sessions;
+    private final RegistrationInviteService registrationInvites;
 
     /**
      * Valid BCrypt hash used only to equalize timing for unknown phone numbers.
      */
     private static final String DUMMY_PASSWORD_HASH =
             "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
-
-    private static final List<String> WERUN_DEPTS = Arrays.asList("前端", "后端");
-    private static final List<String> ICEPHONE_DEPTS = Arrays.asList("移动端", "小程序端");
 
     @Override
     @Transactional
@@ -83,45 +83,49 @@ public class AuthServiceImpl implements AuthService {
             throw new BusinessException("该手机号已被注册，请直接登录");
         }
 
-        // 2. 角色与部门规范校验
-        String role = request.getRole().trim().toUpperCase();
-        String org = request.getOrganization() != null ? request.getOrganization().trim() : null;
-        String subDept = request.getSubDepartment().trim();
+        String role = request.getRole().trim().toUpperCase(Locale.ROOT);
+        boolean departmentLead = Boolean.TRUE.equals(request.getDepartmentLead());
+        String organization = null;
+        String legacyDirection = null;
+        Grant grant = null;
 
-        if ("STUDENT".equals(role)) {
-            if (!StringUtils.hasText(org)) {
-                throw new BusinessException("学生成员必须选择所属部门 (WeRun / IcePhone)");
-            }
-            if ("WeRun".equalsIgnoreCase(org)) {
-                org = "WeRun";
-                if (!WERUN_DEPTS.contains(subDept)) {
-                    throw new BusinessException("WeRun 部门方向只能选择: 前端 或 后端");
+        switch (role) {
+            case "STUDENT" -> {
+                organization = MemberDepartment.requireStudentDepartment(request.getOrganization());
+                legacyDirection = MemberDepartment.legacyDirection(organization, request.getSubDepartment());
+                if (departmentLead) {
+                    grant = Grant.DEPARTMENT_LEAD;
                 }
-            } else if ("IcePhone".equalsIgnoreCase(org)) {
-                org = "IcePhone";
-                if (!ICEPHONE_DEPTS.contains(subDept)) {
-                    throw new BusinessException("IcePhone 部门方向只能选择: 移动端 或 小程序端");
-                }
-            } else {
-                throw new BusinessException("无效的部门体系，仅支持 WeRun 或 IcePhone");
             }
-        } else if ("TEACHER".equals(role)) {
-            org = null;
-            subDept = "教师";
-        } else {
-            throw new BusinessException("身份角色仅支持 STUDENT 或 TEACHER");
+            case "TEACHER" -> {
+                if (departmentLead) {
+                    throw new BusinessException(400, "管理员/教师不适用学生部门负责人选项");
+                }
+                grant = Grant.TEACHER;
+                if ("教师".equals(request.getSubDepartment())) {
+                    legacyDirection = "教师";
+                }
+            }
+            default -> throw new BusinessException(400, "身份角色仅支持 STUDENT 或 TEACHER");
         }
 
-        // 3. 构造并入库
+        String userId = UUID.randomUUID().toString().replace("-", "");
+        if (grant != null) {
+            registrationInvites.redeem(request.getInviteCode(), grant, organization, userId);
+        } else if (StringUtils.hasText(request.getInviteCode())) {
+            throw new BusinessException(400, "普通学生注册不使用邀请");
+        }
+
         UserEntity user = UserEntity.builder()
-                .id(UUID.randomUUID().toString().replace("-", ""))
+                .id(userId)
                 .phone(phone)
                 .password(passwordEncoder.encode(request.getPassword()))
                 .name(request.getName().trim())
                 .gender(request.getGender())
                 .role(role)
-                .organization(org)
-                .subDepartment(subDept)
+                .organization(organization)
+                .departmentLead(departmentLead)
+                .subDepartment(legacyDirection)
                 .studentOrTeacherId(StringUtils.hasText(request.getStudentOrTeacherId()) ? request.getStudentOrTeacherId().trim() : null)
                 .email(StringUtils.hasText(request.getEmail()) ? request.getEmail().trim() : null)
                 .bio(StringUtils.hasText(request.getBio()) ? request.getBio().trim() : null)
@@ -134,8 +138,7 @@ public class AuthServiceImpl implements AuthService {
         } catch (DuplicateKeyException e) {
             throw new BusinessException("该手机号已被注册，请直接登录");
         }
-        log.info("新成员注册成功: name={}, phone={}, role={}, org={}, subDept={}",
-                user.getName(), user.getPhone(), user.getRole(), user.getOrganization(), user.getSubDepartment());
+        log.info("新成员注册成功: userId={}, role={}, departmentLead={}", userId, role, departmentLead);
 
         return openSession(user);
     }

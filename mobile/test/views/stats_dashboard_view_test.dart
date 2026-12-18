@@ -41,9 +41,9 @@ void main() {
 
       // 1. 学生视角：验证拦截提示与锁定安全说明，杜绝越权切换按钮，且无死板 AppBar
       expect(find.byType(AppBar), findsNothing);
-      expect(find.text('教师与管理员专属模块'), findsOneWidget);
+      expect(find.text('管理员/教师专属模块'), findsOneWidget);
       expect(find.text('切换至教师视角'), findsNothing);
-      expect(find.text('如需查看组织学术与发帖大盘，请使用教师账号登录'), findsOneWidget);
+      expect(find.text('如需查看组织学术与发帖大盘，请使用管理员/教师账号登录'), findsOneWidget);
 
       // 2. 正常角色切换（登入教师账号，验证教师视角）
       authVm.switchUser('u_teacher_1');

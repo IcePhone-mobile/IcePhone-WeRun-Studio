@@ -125,7 +125,7 @@ void main() {
         name: '陈皓宇',
         gender: UserGender.male,
         role: UserRole.student,
-        department: 'IcePhone · 移动端',
+        organization: 'IcePhone',
       );
 
       final lastMsg = MessageModel(

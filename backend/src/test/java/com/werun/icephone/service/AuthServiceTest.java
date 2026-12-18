@@ -59,7 +59,7 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("注册学生成员严格遵循组织架构两级分类规则 (WeRun 前端)")
+    @DisplayName("旧客户端携带有效二级方向仍可注册普通学生")
     void testRegisterStudentSuccess() {
         RegisterRequest request = RegisterRequest.builder()
                 .phone("13711112222")
@@ -97,7 +97,7 @@ class AuthServiceTest {
                 .build();
 
         BusinessException exception = assertThrows(BusinessException.class, () -> authService.register(request));
-        assertTrue(exception.getMessage().contains("WeRun 部门方向只能选择: 前端 或 后端"));
+        assertTrue(exception.getMessage().contains("原技术方向与所选部门不匹配"));
     }
 
     @Test
@@ -118,8 +118,8 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("教师注册自动归类为教师且 organization 为空")
-    void testRegisterTeacherSuccess() {
+    @DisplayName("旧教师注册请求不能绕过邀请")
+    void testLegacyTeacherRegistrationRequiresInvite() {
         RegisterRequest request = RegisterRequest.builder()
                 .phone("13988889999")
                 .password("Abc123456")
@@ -130,12 +130,8 @@ class AuthServiceTest {
                 .studentOrTeacherId("T88888")
                 .build();
 
-        AuthResponse response = authService.register(request);
-        assertNotNull(response);
-        assertEquals("TEACHER", response.getUser().getRole());
-        assertNull(response.getUser().getOrganization());
-        assertEquals("教师", response.getUser().getSubDepartment());
-        assertEquals("授", response.getUser().getAvatarChar());
+        BusinessException exception = assertThrows(BusinessException.class, () -> authService.register(request));
+        assertEquals(403, exception.getCode());
     }
 
     @Test
