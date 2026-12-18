@@ -30,15 +30,28 @@ class AppTheme {
   // 女：浅红色背景
   static const Color femaleAvatarBg = Color(0xFFFFE4E6); // 柔和浅粉红
   static const Color femaleAvatarText = Color(0xFFBE123C); // 沉稳玫瑰红
+  // 深色模式 - 性别头像配色
+  static const Color darkMaleAvatarBg = Color(0xFF0F3460);//暗靛蓝
+  static const Color darkMaleAvatarText = Color(0xFFBAE6FD);//浅天蓝
+  static const Color darkFemaleAvatarBg = Color(0xFF6B1026);//暗玫瑰红
+  static const Color darkFemaleAvatarText = Color(0xFFFFC7D2);//浅粉
 
-  static Color getAvatarBgColor(UserGender? gender) {
-    if (gender == UserGender.female) return femaleAvatarBg;
-    return maleAvatarBg;
+  static Color getAvatarBgColor(BuildContext context, UserGender? gender) {
+    final brightness = Theme.of(context).brightness;
+    final isDark = brightness == Brightness.dark;
+    if (gender == UserGender.female) {
+      return isDark ? darkFemaleAvatarBg : femaleAvatarBg;
+    }
+    return isDark ? darkMaleAvatarBg : maleAvatarBg;
   }
 
-  static Color getAvatarTextColor(UserGender? gender) {
-    if (gender == UserGender.female) return femaleAvatarText;
-    return maleAvatarText;
+  static Color getAvatarTextColor(BuildContext context, UserGender? gender) {
+    final brightness = Theme.of(context).brightness;
+    final isDark = brightness == Brightness.dark;
+    if (gender == UserGender.female) {
+      return isDark ? darkFemaleAvatarText : femaleAvatarText;
+    }
+    return isDark ? darkMaleAvatarText : maleAvatarText;
   }
 
   static ThemeData get lightTheme {
@@ -147,6 +160,115 @@ class AppTheme {
           borderSide: BorderSide(color: colorScheme.primary, width: 1.4),
         ),
         hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 14),
+      ),
+    );
+  }
+  static ThemeData get darkTheme {
+    final colorScheme = ColorScheme(
+      brightness: Brightness.dark,
+      primary: const Color(0xFF60A5FA),
+      onPrimary: const Color(0xFF081A36),
+      primaryContainer: const Color(0xFF1E3A8A),
+      onPrimaryContainer: const Color(0xFFDBEAFE),
+      secondary: const Color(0xFF94A3B8),
+      onSecondary: const Color(0xFF0F172A),
+      secondaryContainer: const Color(0xFF334155),
+      onSecondaryContainer: const Color(0xFFE2E8F0),
+      surface: const Color(0xFF0F172A),
+      onSurface: const Color(0xFFF1F5F9),
+      surfaceContainer: const Color(0xFF1E293B),
+      surfaceContainerHigh: const Color(0xFF334155),
+      error: const Color(0xFFF87171),
+      onError: const Color(0xFF450A0A),
+      outline: const Color(0xFF475569),
+      outlineVariant: const Color(0xFF334155),
+      tertiary: const Color(0xFF2DD4BF),
+      onTertiary: const Color(0xFF022C27),
+      tertiaryContainer: const Color(0xFF0F766E),
+      onTertiaryContainer: const Color(0xFFCCFBF1),
+    );
+
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: colorScheme,
+      scaffoldBackgroundColor: colorScheme.surface,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.windows: ZoomPageTransitionsBuilder(),
+          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+        },
+      ),
+      appBarTheme: AppBarTheme(
+        backgroundColor: colorScheme.surfaceContainer,
+        foregroundColor: colorScheme.onSurface,
+        elevation: 0,
+        scrolledUnderElevation: 0.5,
+        centerTitle: false,
+        titleTextStyle: TextStyle(
+          color: colorScheme.onSurface,
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.4,
+        ),
+      ),
+      cardTheme: CardThemeData(
+        color: colorScheme.surfaceContainer,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: const Color(0xFF475569).withValues(alpha: 0.8), width: 0.6),
+        ),
+        margin: EdgeInsets.zero,
+      ),
+      dividerTheme: const DividerThemeData(
+        color: Color(0xFF334155),
+        thickness: 0.5,
+        space: 1,
+      ),
+      bottomNavigationBarTheme: BottomNavigationBarThemeData(
+        backgroundColor: const Color(0xFF1E293B).withValues(alpha: 0.96),
+        selectedItemColor: colorScheme.primary,
+        unselectedItemColor: const Color(0xFF64748B),
+        type: BottomNavigationBarType.fixed,
+        elevation: 0,
+        selectedLabelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: -0.2),
+        unselectedLabelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.normal),
+      ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: colorScheme.primary,
+        foregroundColor: const Color(0xFF081A36),
+        elevation: 2,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: colorScheme.primary,
+          foregroundColor: const Color(0xFF081A36),
+          elevation: 0,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: colorScheme.surfaceContainerHigh,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: colorScheme.outlineVariant, width: 0.8),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: colorScheme.outlineVariant, width: 0.8),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: colorScheme.primary, width: 1.4),
+        ),
+        hintStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 14),
       ),
     );
   }

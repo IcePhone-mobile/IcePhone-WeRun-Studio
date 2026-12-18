@@ -7,6 +7,7 @@ import 'package:icephone_mobile/data/models/post_model.dart';
 import 'package:icephone_mobile/data/models/user_model.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/feed_viewmodel.dart';
+import 'package:icephone_mobile/viewmodels/theme_viewmodel.dart';
 import 'package:icephone_mobile/views/common/pinned_badge.dart';
 import 'package:icephone_mobile/views/feed/feed_list_view.dart';
 import 'package:icephone_mobile/views/feed/post_detail_view.dart';
@@ -347,6 +348,7 @@ Widget _buildFeedApp({
     providers: [
       ChangeNotifierProvider.value(value: _authFor(userId)),
       ChangeNotifierProvider.value(value: feedVm),
+      ChangeNotifierProvider(create: (_) => ThemeViewModel()),
     ],
     child: const MaterialApp(home: FeedListView()),
   );

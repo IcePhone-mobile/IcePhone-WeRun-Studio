@@ -637,7 +637,7 @@ class _PostDetailViewState extends State<PostDetailView> {
                           ? theme.colorScheme.primary
                           : theme.colorScheme.surfaceContainerHigh,
                       foregroundColor: _canSubmit
-                          ? Colors.white
+                          ? theme.colorScheme.onPrimary
                           : theme.colorScheme.secondary.withValues(alpha: 0.4),
                     ),
                     icon: const Icon(Icons.send_rounded, size: 18),

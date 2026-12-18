@@ -7,6 +7,7 @@ import 'package:icephone_mobile/data/mock/mock_stats_repository.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/feed_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/stats_viewmodel.dart';
+import 'package:icephone_mobile/viewmodels/theme_viewmodel.dart';
 import 'package:icephone_mobile/views/feed/feed_list_view.dart';
 import 'package:icephone_mobile/views/feed/post_detail_view.dart';
 import 'package:provider/provider.dart';
@@ -31,6 +32,7 @@ void main() {
           providers: [
             ChangeNotifierProvider.value(value: authVm),
             ChangeNotifierProvider.value(value: feedVm),
+            ChangeNotifierProvider(create: (_) => ThemeViewModel()),
           ],
           child: const MaterialApp(
             home: FeedListView(),
@@ -64,6 +66,7 @@ void main() {
           providers: [
             ChangeNotifierProvider.value(value: authVm),
             ChangeNotifierProvider.value(value: feedVm),
+            ChangeNotifierProvider(create: (_) => ThemeViewModel()),
           ],
           child: const MaterialApp(
             home: FeedListView(),
@@ -121,6 +124,7 @@ void main() {
           providers: [
             ChangeNotifierProvider.value(value: authVm),
             ChangeNotifierProvider.value(value: feedVm),
+            ChangeNotifierProvider(create: (_) => ThemeViewModel()),
           ],
           child: MaterialApp(
             home: Builder(

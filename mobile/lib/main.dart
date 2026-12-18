@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:icephone_mobile/core/network/api_client.dart';
 import 'package:icephone_mobile/core/storage/app_preferences.dart';
 import 'package:icephone_mobile/core/storage/local_chat_db.dart';
@@ -22,6 +23,7 @@ import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/chat_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/feed_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/stats_viewmodel.dart';
+import 'package:icephone_mobile/viewmodels/theme_viewmodel.dart';
 import 'package:icephone_mobile/views/auth/login_view.dart';
 import 'package:icephone_mobile/views/main_shell_view.dart';
 import 'package:provider/provider.dart';
@@ -35,7 +37,10 @@ void main() async {
   if (ApiClient.instance.token == null) {
     await preferences.clearCurrentUser();
   }
-  runApp(const IcePhoneApp());
+  final initialThemeMode = await ThemeViewModel.loadSavedMode();
+  // 允许通过 --dart-define=USE_MOCK=true 以离线 Mock 数据启动（无需后端）
+  const useMock = bool.fromEnvironment('USE_MOCK');
+  runApp(IcePhoneApp(initialThemeMode: initialThemeMode, isMock: useMock));
 }
 
 class IcePhoneApp extends StatelessWidget {
@@ -45,6 +50,7 @@ class IcePhoneApp extends StatelessWidget {
   final IStatsRepository? statsRepository;
   final IMemberRepository? memberRepository;
   final bool isMock;
+  final ThemeMode initialThemeMode;
 
   const IcePhoneApp({
     super.key,
@@ -54,17 +60,22 @@ class IcePhoneApp extends StatelessWidget {
     this.statsRepository,
     this.memberRepository,
     this.isMock = false,
+    this.initialThemeMode = ThemeMode.system,
   });
 
   @override
   Widget build(BuildContext context) {
-    final effectiveAuthRepo = authRepository ??
+    final effectiveAuthRepo =
+        authRepository ??
         (isMock ? MockAuthRepository() : HttpAuthRepository());
-    final effectiveChatRepo = chatRepository ??
+    final effectiveChatRepo =
+        chatRepository ??
         (isMock ? MockChatRepository() : HttpChatRepository());
-    final effectiveFeedRepo = feedRepository ??
+    final effectiveFeedRepo =
+        feedRepository ??
         (isMock ? MockFeedRepository() : HttpFeedRepository());
-    final effectiveStatsRepo = statsRepository ??
+    final effectiveStatsRepo =
+        statsRepository ??
         (isMock ? MockStatsRepository() : HttpStatsRepository());
     final effectiveMemberRepo = memberRepository ??
         (isMock ? MockMemberRepository() : HttpMemberRepository());
@@ -73,12 +84,16 @@ class IcePhoneApp extends StatelessWidget {
       providers: [
         Provider<IMemberRepository>.value(value: effectiveMemberRepo),
         ChangeNotifierProvider(
+          create: (_) => ThemeViewModel(initialMode: initialThemeMode),
+        ),
+        ChangeNotifierProvider(
           create: (_) => AuthViewModel(authRepository: effectiveAuthRepo),
         ),
         ChangeNotifierProxyProvider<AuthViewModel, ChatViewModel>(
           create: (_) => ChatViewModel(chatRepository: effectiveChatRepo),
           update: (_, authVm, chatVm) {
-            final vm = chatVm ?? ChatViewModel(chatRepository: effectiveChatRepo);
+            final vm =
+                chatVm ?? ChatViewModel(chatRepository: effectiveChatRepo);
             final currentUid = authVm.currentUser?.id;
             if (currentUid == null ||
                 (vm.syncedUserId != null && vm.syncedUserId != currentUid)) {
@@ -97,22 +112,33 @@ class IcePhoneApp extends StatelessWidget {
           create: (_) => StatsViewModel(statsRepository: effectiveStatsRepo),
         ),
       ],
-      child: MaterialApp(
-        title: 'IcePhone - WeRun Studio',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.lightTheme,
-        home: Consumer<AuthViewModel>(
-          builder: (context, authVm, _) {
-            if (authVm.currentUser != null) {
-              return const MainShellView();
-            }
-            if (authVm.isInitializing) {
-              return const Scaffold(
-                body: Center(child: CircularProgressIndicator()),
-              );
-            }
-            return const LoginView();
-          },
+      child: Consumer<ThemeViewModel>(
+        builder: (context, themeVm, _) => MaterialApp(
+          title: 'IcePhone - WeRun Studio',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: themeVm.themeMode,
+          // 页面均为自定义顶栏且无 AppBar，需手动让状态栏图标跟随明暗主题
+          builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+            value: Theme.of(context).brightness == Brightness.dark
+                ? SystemUiOverlayStyle.light
+                : SystemUiOverlayStyle.dark,
+            child: child ?? const SizedBox.shrink(),
+          ),
+          home: Consumer<AuthViewModel>(
+            builder: (context, authVm, _) {
+              if (authVm.currentUser != null) {
+                return const MainShellView();
+              }
+              if (authVm.isInitializing) {
+                return const Scaffold(
+                  body: Center(child: CircularProgressIndicator()),
+                );
+              }
+              return const LoginView();
+            },
+          ),
         ),
       ),
     );

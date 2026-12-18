@@ -29,8 +29,8 @@ class AppAvatar extends StatelessWidget {
     final trimmed = name.trim();
     final avatarChar = trimmed.isNotEmpty ? trimmed.characters.last : '?';
     final effectiveGender = gender ?? UserGender.male;
-    final bgColor = AppTheme.getAvatarBgColor(effectiveGender);
-    final textColor = AppTheme.getAvatarTextColor(effectiveGender);
+    final bgColor = AppTheme.getAvatarBgColor(context, effectiveGender);
+    final textColor = AppTheme.getAvatarTextColor(context, effectiveGender);
 
     return Container(
       width: size,

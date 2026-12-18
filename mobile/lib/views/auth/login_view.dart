@@ -313,13 +313,13 @@ class _LoginViewState extends State<LoginView> {
         Text(
           AppConstants.appName,
           textAlign: TextAlign.center,
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: 'ArtisticFont',
             fontFamilyFallback: ['serif', 'Georgia'],
             fontSize: 25,
             fontWeight: FontWeight.w700,
             fontStyle: FontStyle.italic,
-            color: Color(0xFF4A72A8),
+            color: theme.colorScheme.primary,
             letterSpacing: 1.2,
           ),
         ),
