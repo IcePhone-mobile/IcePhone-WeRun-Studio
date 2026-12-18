@@ -25,6 +25,11 @@ class FloatingGlassNavItem {
 /// 4. 细微半透明高光描边 (Specular Hairline Border) 与弥散式投影；
 /// 5. 优雅触摸响应与未读徽标适配。
 class FloatingGlassNavBar extends StatelessWidget {
+  static const _defaultHeight = 64.0;
+  static const _defaultVerticalMargin = 10.0;
+  static const defaultContentClearance =
+      _defaultHeight + _defaultVerticalMargin * 2;
+
   final int currentIndex;
   final ValueChanged<int> onTap;
   final List<FloatingGlassNavItem> items;
@@ -38,8 +43,11 @@ class FloatingGlassNavBar extends StatelessWidget {
     required this.currentIndex,
     required this.onTap,
     required this.items,
-    this.margin = const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-    this.height = 64,
+    this.margin = const EdgeInsets.symmetric(
+      horizontal: 20,
+      vertical: _defaultVerticalMargin,
+    ),
+    this.height = _defaultHeight,
     this.borderRadius = 28,
     this.blurSigma = 20,
   });
@@ -133,7 +141,10 @@ class FloatingGlassNavBar extends StatelessWidget {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
             curve: Curves.easeOutCubic,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            padding: EdgeInsets.symmetric(
+              horizontal: items.length > 4 ? 4 : 10,
+              vertical: 6,
+            ),
             decoration: BoxDecoration(
               // 选中项拥有若隐若现的微弱浅色胶囊高光
               color: isSelected
@@ -162,13 +173,17 @@ class FloatingGlassNavBar extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 3),
-                Text(
-                  item.label,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                    color: isSelected ? selectedColor : unselectedColor,
-                    letterSpacing: -0.2,
+                Flexible(
+                  child: Text(
+                    item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                      color: isSelected ? selectedColor : unselectedColor,
+                      letterSpacing: -0.2,
+                    ),
                   ),
                 ),
               ],

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/chat_viewmodel.dart';
 import 'package:icephone_mobile/views/chat/conversation_list_view.dart';
+import 'package:icephone_mobile/views/collaboration/collaboration_shell.dart';
 import 'package:icephone_mobile/views/common/app_background.dart';
 import 'package:icephone_mobile/views/feed/feed_list_view.dart';
 import 'package:icephone_mobile/views/profile/profile_view.dart';
@@ -17,7 +18,7 @@ class MainShellView extends StatefulWidget {
   State<MainShellView> createState() => _MainShellViewState();
 }
 
-enum _Destination { chat, feed, stats, profile }
+enum _Destination { chat, feed, collaboration, stats, profile }
 
 class _MainShellViewState extends State<MainShellView> {
   _Destination _current = _Destination.chat;
@@ -76,6 +77,20 @@ class _MainShellViewState extends State<MainShellView> {
           icon: Icons.article_outlined,
           activeIcon: Icons.article_rounded,
           label: '动态',
+        ),
+      ),
+      (
+        id: _Destination.collaboration,
+        page: const Padding(
+          padding: EdgeInsets.only(
+            bottom: FloatingGlassNavBar.defaultContentClearance,
+          ),
+          child: CollaborationShell(),
+        ),
+        item: const FloatingGlassNavItem(
+          icon: Icons.dashboard_outlined,
+          activeIcon: Icons.dashboard_rounded,
+          label: '协作',
         ),
       ),
       if (canViewStats)
