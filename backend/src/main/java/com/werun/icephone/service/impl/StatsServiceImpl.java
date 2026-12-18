@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.werun.icephone.common.exception.BusinessException;
+import com.werun.icephone.common.member.MemberDepartment;
 import com.werun.icephone.dto.feed.PostDTO;
 import com.werun.icephone.dto.stats.StatsOverviewDTO;
 import com.werun.icephone.dto.stats.StudentMonthlyStatDTO;
@@ -100,9 +101,7 @@ public class StatsServiceImpl implements StatsService {
                     .sum();
             LocalDateTime lastPostTime = !studentPosts.isEmpty() ? studentPosts.get(0).getCreateTime() : null;
 
-            String deptStr = student.getOrganization() != null
-                    ? (student.getOrganization() + " · " + student.getSubDepartment())
-                    : student.getSubDepartment();
+            String deptStr = MemberDepartment.display(student.getRole(), student.getOrganization());
 
             statList.add(StudentMonthlyStatDTO.builder()
                     .userId(student.getId())
@@ -194,9 +193,7 @@ public class StatsServiceImpl implements StatsService {
             likedPostIds = likes.stream().map(PostLikeEntity::getPostId).collect(Collectors.toSet());
         }
 
-        String deptStr = student.getOrganization() != null
-                ? (student.getOrganization() + " · " + student.getSubDepartment())
-                : student.getSubDepartment();
+        String deptStr = MemberDepartment.display(student.getRole(), student.getOrganization());
 
         final Set<String> finalLikedPostIds = likedPostIds;
         return posts.stream().map(p -> {
@@ -215,6 +212,7 @@ public class StatsServiceImpl implements StatsService {
                     .authorName(student.getName())
                     .authorGender(student.getGender())
                     .authorRole(student.getRole())
+                    .authorDepartmentLead(Boolean.TRUE.equals(student.getDepartmentLead()))
                     .department(deptStr)
                     .content(p.getContent())
                     .images(images)
@@ -231,37 +229,22 @@ public class StatsServiceImpl implements StatsService {
         checkTeacherPermission(currentUserId);
 
         List<StudentMonthlyStatDTO> stats = getMonthlyStats(month, department, currentUserId);
-        YearMonth ym = parseYearMonth(month);
-
         StringBuilder sb = new StringBuilder();
         // 1. 写入 UTF-8 BOM，确保 Excel 打开中文不乱码
         sb.append('\uFEFF');
 
         // 2. 表头
-        sb.append("学号,姓名,性别,所属组织,技术方向,统计月份,月度发帖量,累计获赞数,累计获评数,最近发帖时间\n");
+        sb.append("学号,姓名,性别,所属部门,统计月份,月度发帖量,累计获赞数,累计获评数,最近发帖时间\n");
 
         // 3. 数据行
         for (StudentMonthlyStatDTO item : stats) {
-            String org = "-";
-            String subDept = "-";
-            if (item.getDepartment() != null) {
-                String[] parts = item.getDepartment().split(" · ");
-                if (parts.length >= 2) {
-                    org = parts[0];
-                    subDept = parts[1];
-                } else {
-                    subDept = parts[0];
-                }
-            }
-
             String genderStr = item.getGender() != null && item.getGender() == 2 ? "女" : "男";
             String lastPostTimeStr = item.getLastPostTime() != null ? item.getLastPostTime().format(TIME_FORMATTER) : "-";
 
             sb.append(escapeCsv(item.getStudentNo())).append(",")
                     .append(escapeCsv(item.getUserName())).append(",")
                     .append(escapeCsv(genderStr)).append(",")
-                    .append(escapeCsv(org)).append(",")
-                    .append(escapeCsv(subDept)).append(",")
+                    .append(escapeCsv(item.getDepartment())).append(",")
                     .append(escapeCsv(item.getMonth())).append(",")
                     .append(item.getPostCount()).append(",")
                     .append(item.getLikeReceivedCount()).append(",")
@@ -299,20 +282,11 @@ public class StatsServiceImpl implements StatsService {
         }
 
         String dept = department.trim();
-        String studentDept = student.getOrganization() != null
-                ? (student.getOrganization() + " · " + student.getSubDepartment())
-                : student.getSubDepartment();
-
-        if (dept.equals(studentDept)) {
-            return true;
-        }
-
-        // 兼容单匹配一级组织或二级方向
-        if (dept.equals(student.getOrganization()) || dept.equals(student.getSubDepartment())) {
-            return true;
-        }
-
-        return false;
+        String organization = student.getOrganization();
+        String legacyDirection = student.getSubDepartment();
+        // Preserve the original scope for legacy filters rather than expanding them to an entire department.
+        return dept.equals(organization) || (legacyDirection != null
+                && (dept.equals(legacyDirection) || dept.equals(organization + " · " + legacyDirection)));
     }
 
     private String escapeCsv(String text) {

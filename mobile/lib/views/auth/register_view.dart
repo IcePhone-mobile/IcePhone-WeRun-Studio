@@ -23,7 +23,7 @@ class _RegisterViewState extends State<RegisterView> {
   UserGender _registerGender = UserGender.male;
   UserRole _registerRole = UserRole.student;
   String _registerOrg = DepartmentConstants.weRun;
-  String _registerSubDept = DepartmentConstants.weRunSubDepartments.first;
+  bool _registerDepartmentLead = false;
 
   @override
   void dispose() {
@@ -69,8 +69,67 @@ class _RegisterViewState extends State<RegisterView> {
     return null;
   }
 
+  Future<String?> _requestInvite({required bool isStudent}) {
+    final formKey = GlobalKey<FormState>();
+    var inviteCode = '';
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('邀请注册'),
+        scrollable: true,
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(isStudent
+                  ? '请输入适用于 $_registerOrg 的部门负责人邀请码。'
+                  : '请输入管理员/教师邀请码。'),
+              const SizedBox(height: 12),
+              TextFormField(
+                autofocus: true,
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: const InputDecoration(labelText: '邀请码'),
+                onChanged: (value) => inviteCode = value.trim(),
+                validator: (_) {
+                  if (inviteCode.isEmpty) return '请输入邀请码';
+                  return inviteCode.length > 128 ? '邀请格式不正确' : null;
+                },
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (formKey.currentState!.validate()) {
+                Navigator.of(dialogContext).pop(inviteCode);
+              }
+            },
+            child: const Text('确认注册'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _handleRegister() async {
     if (!_registerFormKey.currentState!.validate()) return;
+
+    final isStudent = _registerRole.isStudent;
+    final departmentLead = isStudent && _registerDepartmentLead;
+    String? inviteCode;
+    if (!isStudent || departmentLead) {
+      inviteCode = await _requestInvite(isStudent: isStudent);
+      if (!mounted || inviteCode == null) return;
+    }
 
     final authVm = context.read<AuthViewModel>();
     final success = await authVm.register(
@@ -82,9 +141,10 @@ class _RegisterViewState extends State<RegisterView> {
           ? _registerEmailController.text.trim()
           : null,
       role: _registerRole,
-      organization: _registerRole == UserRole.student ? _registerOrg : null,
-      subDepartment: _registerRole == UserRole.student ? _registerSubDept : null,
-      number: _registerRole == UserRole.student &&
+      organization: isStudent ? _registerOrg : null,
+      departmentLead: departmentLead,
+      inviteCode: inviteCode,
+      number: isStudent &&
               _registerNumberController.text.trim().isNotEmpty
           ? _registerNumberController.text.trim()
           : null,
@@ -119,7 +179,6 @@ class _RegisterViewState extends State<RegisterView> {
     final theme = Theme.of(context);
     final authVm = context.watch<AuthViewModel>();
     final isStudent = _registerRole == UserRole.student;
-    final availableSubDepts = DepartmentConstants.getSubDepartments(_registerOrg);
 
     return Scaffold(
       backgroundColor: theme.colorScheme.surfaceContainerLowest,
@@ -295,18 +354,17 @@ class _RegisterViewState extends State<RegisterView> {
                                       ButtonSegment(
                                         value: UserRole.student,
                                         label: Text('学生'),
-                                        icon: Icon(Icons.school_outlined, size: 18),
                                       ),
                                       ButtonSegment(
                                         value: UserRole.teacher,
-                                        label: Text('教师'),
-                                        icon: Icon(Icons.co_present_outlined, size: 18),
+                                        label: Text(DepartmentConstants.teacherDept),
                                       ),
                                     ],
                                     selected: {_registerRole},
                                     onSelectionChanged: (newVal) {
                                       setState(() {
                                         _registerRole = newVal.first;
+                                        _registerDepartmentLead = false;
                                       });
                                     },
                                   ),
@@ -315,7 +373,7 @@ class _RegisterViewState extends State<RegisterView> {
                             ),
                             const SizedBox(height: 14),
 
-                            // 学生组织分类选择
+                            // 学生部门与负责人资格
                             if (isStudent) ...[
                               Container(
                                 padding: const EdgeInsets.all(12),
@@ -339,7 +397,7 @@ class _RegisterViewState extends State<RegisterView> {
                                         ),
                                         const SizedBox(width: 6),
                                         Text(
-                                          '学生组织分类',
+                                          '所属部门',
                                           style: TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.bold,
@@ -350,60 +408,24 @@ class _RegisterViewState extends State<RegisterView> {
                                     ),
                                     const SizedBox(height: 10),
 
-                                    // 一级组织
-                                    Row(
-                                      children: [
-                                        const Text('所属组织', style: TextStyle(fontSize: 12)),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: SegmentedButton<String>(
-                                            segments: const [
-                                              ButtonSegment(
-                                                value: DepartmentConstants.weRun,
-                                                label: Text('WeRun'),
-                                              ),
-                                              ButtonSegment(
-                                                value: DepartmentConstants.icePhone,
-                                                label: Text('IcePhone'),
-                                              ),
-                                            ],
-                                            selected: {_registerOrg},
-                                            onSelectionChanged: (val) {
-                                              setState(() {
-                                                _registerOrg = val.first;
-                                                _registerSubDept = DepartmentConstants
-                                                    .getSubDepartments(_registerOrg)
-                                                    .first;
-                                              });
-                                            },
-                                          ),
-                                        ),
-                                      ],
+                                    SegmentedButton<String>(
+                                      segments: DepartmentConstants.studentOrganizations
+                                          .map((org) => ButtonSegment(value: org, label: Text(org)))
+                                          .toList(),
+                                      selected: {_registerOrg},
+                                      onSelectionChanged: (value) =>
+                                          setState(() => _registerOrg = value.first),
                                     ),
-                                    const SizedBox(height: 10),
-
-                                    // 二级部门
-                                    Row(
-                                      children: [
-                                        const Text('二级部门', style: TextStyle(fontSize: 12)),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: SegmentedButton<String>(
-                                            segments: availableSubDepts.map((d) {
-                                              return ButtonSegment(
-                                                value: d,
-                                                label: Text(d),
-                                              );
-                                            }).toList(),
-                                            selected: {_registerSubDept},
-                                            onSelectionChanged: (val) {
-                                              setState(() {
-                                                _registerSubDept = val.first;
-                                              });
-                                            },
-                                          ),
-                                        ),
-                                      ],
+                                    Material(
+                                      type: MaterialType.transparency,
+                                      child: SwitchListTile(
+                                        contentPadding: EdgeInsets.zero,
+                                        title: const Text('是否为部门负责人'),
+                                        subtitle: const Text('负责人注册需要部门邀请'),
+                                        value: _registerDepartmentLead,
+                                        onChanged: (value) =>
+                                            setState(() => _registerDepartmentLead = value),
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -422,6 +444,8 @@ class _RegisterViewState extends State<RegisterView> {
                               ),
                               const SizedBox(height: 14),
                             ],
+                            if (!isStudent)
+                              const Text('管理员/教师注册需要邀请，提交时输入邀请码。'),
                             const SizedBox(height: 10),
 
                             // 立即注册并登录按钮

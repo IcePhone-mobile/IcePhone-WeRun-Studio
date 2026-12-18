@@ -426,7 +426,10 @@ class ConversationListViewState extends State<ConversationListView>
                             ),
                           ),
                           const SizedBox(width: 6),
-                          RoleBadge(role: partner.role),
+                          RoleBadge(
+                            role: partner.role,
+                            departmentLead: partner.isDepartmentLead,
+                          ),
                           if (chatVm.isPinned(partner.id)) ...[
                             const SizedBox(width: 4),
                             Icon(
@@ -497,13 +500,7 @@ class ConversationListViewState extends State<ConversationListView>
     );
   }
 
-  /// 构建“联系人”分类列表
-  /// 严格按照分类标准列出：
-  /// - WeRun · 前端
-  /// - WeRun · 后端
-  /// - IcePhone · 移动端
-  /// - IcePhone · 小程序端
-  /// - 教师 (老师直接分类为老师)
+  /// 构建按一级部门分组的联系人列表。
   Widget _buildContactsView(
     BuildContext context,
     UserModel currentUser,
@@ -514,34 +511,7 @@ class ConversationListViewState extends State<ConversationListView>
       return const Center(child: CircularProgressIndicator());
     }
 
-    final contacts = chatVm.contacts;
-
-    // 预定义的严格分类组
-    final orderedGroups = <String>[
-      'WeRun · 前端',
-      'WeRun · 后端',
-      'IcePhone · 移动端',
-      'IcePhone · 小程序端',
-      '教师',
-    ];
-
-    final Map<String, List<UserModel>> groupedMap = {
-      for (final g in orderedGroups) g: <UserModel>[],
-    };
-
-    for (final contact in contacts) {
-      if (contact.role == UserRole.teacher) {
-        groupedMap['教师']!.add(contact);
-      } else {
-        final key = contact.department;
-        if (groupedMap.containsKey(key)) {
-          groupedMap[key]!.add(contact);
-        } else {
-          // 若为新分类则动态加入
-          groupedMap.putIfAbsent(key, () => []).add(contact);
-        }
-      }
-    }
+    final groupedMap = chatVm.contactGroups;
 
     return RefreshIndicator(
       onRefresh: () => chatVm.refreshContactsFromDatabase(currentUser.id),
@@ -567,7 +537,7 @@ class ConversationListViewState extends State<ConversationListView>
                   child: Row(
                     children: [
                       Icon(
-                        groupName == '教师'
+                        groupName == DepartmentConstants.teacherDept
                             ? Icons.school_rounded
                             : Icons.people_alt_rounded,
                         size: 16,
@@ -662,7 +632,10 @@ class ConversationListViewState extends State<ConversationListView>
                               ),
                             ),
                             const SizedBox(width: 6),
-                            RoleBadge(role: contact.role),
+                            RoleBadge(
+                              role: contact.role,
+                              departmentLead: contact.isDepartmentLead,
+                            ),
                           ],
                         ),
                         subtitle: Text(
@@ -817,7 +790,10 @@ class ConversationListViewState extends State<ConversationListView>
                   ),
                 ),
                 const SizedBox(width: 6),
-                RoleBadge(role: contact.role),
+                RoleBadge(
+                  role: contact.role,
+                  departmentLead: contact.isDepartmentLead,
+                ),
               ],
             ),
             subtitle: Text(

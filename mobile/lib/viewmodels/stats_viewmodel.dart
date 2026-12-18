@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:icephone_mobile/data/models/monthly_stat_model.dart';
 import 'package:icephone_mobile/data/models/post_model.dart';
+import 'package:icephone_mobile/data/models/user_model.dart';
 import 'package:icephone_mobile/data/repositories/stats_repository.dart';
 
 class StatsViewModel extends ChangeNotifier {
@@ -17,12 +18,9 @@ class StatsViewModel extends ChangeNotifier {
   bool _isLoadingDrillDown = false;
 
   late List<String> availableMonths;
-  final List<String> availableDepartments = [
+  final List<String> availableDepartments = const [
     '全部部门',
-    'WeRun · 前端',
-    'WeRun · 后端',
-    'IcePhone · 移动端',
-    'IcePhone · 小程序端',
+    ...DepartmentConstants.studentOrganizations,
   ];
 
   static String currentMonthString() {

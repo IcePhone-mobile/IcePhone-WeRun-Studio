@@ -2,6 +2,7 @@ package com.werun.icephone.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.werun.icephone.common.exception.BusinessException;
+import com.werun.icephone.common.member.MemberDepartment;
 import com.werun.icephone.dto.user.ChangePasswordRequest;
 import com.werun.icephone.dto.user.UpdateProfileRequest;
 import com.werun.icephone.dto.user.UserDTO;
@@ -17,7 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -29,9 +29,6 @@ public class UserServiceImpl implements UserService {
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
     private final AuthSessionService sessions;
-
-    private static final List<String> WERUN_DEPTS = Arrays.asList("前端", "后端");
-    private static final List<String> ICEPHONE_DEPTS = Arrays.asList("移动端", "小程序端");
 
     @Override
     public UserDTO getUserById(String userId) {
@@ -74,25 +71,16 @@ public class UserServiceImpl implements UserService {
         user.setBio(request.getBio() != null ? request.getBio().trim() : null);
         user.setEmail(request.getEmail() != null ? request.getEmail().trim() : null);
 
-        // 4. 如果修改部门 (学生才允许)
-        if ("STUDENT".equalsIgnoreCase(user.getRole())) {
-            if (StringUtils.hasText(request.getOrganization()) && StringUtils.hasText(request.getSubDepartment())) {
-                String org = request.getOrganization().trim();
-                String subDept = request.getSubDepartment().trim();
-
-                if ("WeRun".equalsIgnoreCase(org)) {
-                    if (!WERUN_DEPTS.contains(subDept)) {
-                        throw new BusinessException("WeRun 部门方向只能选择: 前端 或 后端");
-                    }
-                    user.setOrganization("WeRun");
-                    user.setSubDepartment(subDept);
-                } else if ("IcePhone".equalsIgnoreCase(org)) {
-                    if (!ICEPHONE_DEPTS.contains(subDept)) {
-                        throw new BusinessException("IcePhone 部门方向只能选择: 移动端 或 小程序端");
-                    }
-                    user.setOrganization("IcePhone");
-                    user.setSubDepartment(subDept);
-                }
+        if ("STUDENT".equalsIgnoreCase(user.getRole()) && request.getOrganization() != null) {
+            String department = MemberDepartment.requireStudentDepartment(request.getOrganization());
+            boolean changed = !department.equals(user.getOrganization());
+            if (changed && Boolean.TRUE.equals(user.getDepartmentLead())) {
+                throw new BusinessException(403, "部门负责人不能自行修改所属部门");
+            }
+            String legacyDirection = MemberDepartment.legacyDirection(department, request.getSubDepartment());
+            user.setOrganization(department);
+            if (changed || legacyDirection != null) {
+                user.setSubDepartment(legacyDirection);
             }
         }
 
@@ -131,7 +119,6 @@ public class UserServiceImpl implements UserService {
         List<UserEntity> list = userMapper.selectList(new LambdaQueryWrapper<UserEntity>()
                 .orderByDesc(UserEntity::getRole) // TEACHER 排在前面
                 .orderByAsc(UserEntity::getOrganization)
-                .orderByAsc(UserEntity::getSubDepartment)
                 .orderByAsc(UserEntity::getName));
 
         return list.stream().map(UserDTO::fromEntity).collect(Collectors.toList());

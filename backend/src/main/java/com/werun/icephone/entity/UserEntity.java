@@ -1,5 +1,6 @@
 package com.werun.icephone.entity;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
@@ -45,9 +46,11 @@ public class UserEntity implements Serializable {
      */
     private String organization;
 
-    /**
-     * 二级技术部门: 前端 / 后端 / 移动端 / 小程序端 / 教师
-     */
+    @TableField("is_department_lead")
+    private Boolean departmentLead;
+
+    /** 历史技术方向，仅用于兼容旧客户端。 */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String subDepartment;
 
     /**

@@ -31,7 +31,7 @@ public class StatsController {
 
     private final StatsService statsService;
 
-    @Operation(summary = "获取学生月度发帖排行榜与互动明细 (仅教师)")
+    @Operation(summary = "获取学生月度发帖排行榜与互动明细 (仅管理员/教师)")
     @GetMapping("/monthly")
     public Result<List<StudentMonthlyStatDTO>> getMonthlyStats(
             @RequestParam(value = "month", required = false) String month,
@@ -42,7 +42,7 @@ public class StatsController {
         return Result.success(stats);
     }
 
-    @Operation(summary = "获取数据看板宏观总览指标 (仅教师)")
+    @Operation(summary = "获取数据看板宏观总览指标 (仅管理员/教师)")
     @GetMapping("/overview")
     public Result<StatsOverviewDTO> getOverview(
             @RequestParam(value = "month", required = false) String month,
@@ -53,7 +53,7 @@ public class StatsController {
         return Result.success(overview);
     }
 
-    @Operation(summary = "穿透查看指定学生在某月发布的全部动态详情 (仅教师)")
+    @Operation(summary = "穿透查看指定学生在某月发布的全部动态详情 (仅管理员/教师)")
     @GetMapping("/students/{studentId}/posts")
     public Result<List<PostDTO>> getStudentPosts(
             @PathVariable("studentId") String studentId,
@@ -64,7 +64,7 @@ public class StatsController {
         return Result.success(posts);
     }
 
-    @Operation(summary = "导出月度学生发帖统计 CSV 报表 (带 UTF-8 BOM，仅教师)")
+    @Operation(summary = "导出月度学生发帖统计 CSV 报表 (带 UTF-8 BOM，仅管理员/教师)")
     @GetMapping("/export")
     public void exportStats(
             @RequestParam(value = "month", required = false) String month,

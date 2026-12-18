@@ -190,7 +190,8 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      final authRepo = MockAuthRepository(initialUser: MockData.users.first);
+      final teacher = MockData.users.firstWhere((u) => u.role.name == 'teacher');
+      final authRepo = MockAuthRepository(initialUser: teacher);
       final authVm = AuthViewModel(authRepository: authRepo);
       final feedRepo = MockFeedRepository();
       final feedVm = FeedViewModel(feedRepository: feedRepo);

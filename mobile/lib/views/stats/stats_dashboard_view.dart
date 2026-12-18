@@ -21,11 +21,14 @@ class _StatsDashboardViewState extends State<StatsDashboardView> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<StatsViewModel>().loadStats();
+      if (mounted && context.read<AuthViewModel>().isTeacher) {
+        context.read<StatsViewModel>().loadStats();
+      }
     });
   }
 
   Future<void> _showExportDialog() async {
+    if (!context.read<AuthViewModel>().isTeacher) return;
     final statsVm = context.read<StatsViewModel>();
     final stats = statsVm.monthlyStats;
     final theme = Theme.of(context);
@@ -33,7 +36,7 @@ class _StatsDashboardViewState extends State<StatsDashboardView> {
     // 1. 生成真实 CSV 内容 (添加 \uFEFF UTF-8 BOM，确保 Excel 双击打开无乱码)
     final buffer = StringBuffer();
     buffer.write('\uFEFF');
-    buffer.writeln('排名,姓名,部门,学号/工号,发帖量,获赞总量,收到评论量,总互动量');
+    buffer.writeln('排名,姓名,所属部门,学号/工号,发帖量,获赞总量,收到评论量,总互动量');
     for (int i = 0; i < stats.length; i++) {
       final s = stats[i];
       final totalInteraction = s.likeReceivedCount + s.commentReceivedCount;
@@ -363,7 +366,7 @@ class _StatsDashboardViewState extends State<StatsDashboardView> {
     final authVm = context.watch<AuthViewModel>();
     final statsVm = context.watch<StatsViewModel>();
 
-    // 教师权限拦截与一键体验切换
+    // 管理员/教师权限拦截
     if (!authVm.isTeacher) {
       return Scaffold(
         backgroundColor: Colors.transparent,
@@ -381,7 +384,7 @@ class _StatsDashboardViewState extends State<StatsDashboardView> {
                   ),
                   const SizedBox(height: 16),
                   const Text(
-                    '教师与管理员专属模块',
+                    '管理员/教师专属模块',
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
@@ -410,7 +413,7 @@ class _StatsDashboardViewState extends State<StatsDashboardView> {
                         const SizedBox(width: 8),
                         Flexible(
                           child: Text(
-                            '如需查看组织学术与发帖大盘，请使用教师账号登录',
+                            '如需查看组织学术与发帖大盘，请使用管理员/教师账号登录',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 12,

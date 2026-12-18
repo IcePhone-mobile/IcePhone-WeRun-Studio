@@ -1,10 +1,13 @@
 package com.werun.icephone.dto.auth;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.ToString;
 
 import java.io.Serializable;
 
@@ -22,6 +25,7 @@ public class RegisterRequest implements Serializable {
 
     @NotBlank(message = "密码不能为空")
     @Size(min = 6, max = 32, message = "密码长度需在6至32位之间")
+    @ToString.Exclude
     private String password;
 
     @NotBlank(message = "真实姓名不能为空")
@@ -37,14 +41,20 @@ public class RegisterRequest implements Serializable {
     private String role;
 
     /**
-     * 一级组织部门 (学生必填: WeRun 或 IcePhone; 教师为 null)
+     * 所属部门 (学生必填: IcePhone 或 WeRun; 管理员/教师不归入学生部门)
      */
     private String organization;
 
-    /**
-     * 二级技术方向 (学生必填对应二级部门; 教师固定为 '教师')
-     */
-    @NotBlank(message = "所属部门分类不能为空")
+    @Schema(description = "学生注册时申请部门负责人资格，默认为 false，须通过邀请校验")
+    private Boolean departmentLead;
+
+    @Schema(description = "负责人或管理员/教师注册专用的一次性邀请", accessMode = Schema.AccessMode.WRITE_ONLY)
+    @Size(max = 128, message = "邀请格式不正确")
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    @ToString.Exclude
+    private String inviteCode;
+
+    /** 旧客户端兼容字段，新版不传。 */
     private String subDepartment;
 
     /**

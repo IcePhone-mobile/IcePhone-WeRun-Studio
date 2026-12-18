@@ -51,7 +51,7 @@ void main() {
 
       // 2. 验证顶部名片卡片呈现
       expect(find.text('李云泽'), findsWidgets);
-      expect(find.text('WeRun · 前端'), findsWidgets);
+      expect(find.text('WeRun'), findsWidgets);
       expect(find.textContaining('20230101'), findsOneWidget);
 
       // 3. 验证微信卡片式分组列表项（落地版精简）
@@ -198,10 +198,8 @@ void main() {
       await tester.enterText(textFields.at(2), '13812345678');
       await tester.enterText(textFields.at(3), 'yunfeng@werun.studio');
 
-      // 切换部门为 IcePhone · 移动端
+      // 切换部门为 IcePhone
       await tester.tap(find.text('IcePhone'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('移动端'));
       await tester.pumpAndSettle();
 
       // 点击保存
@@ -215,9 +213,23 @@ void main() {
       expect(authVm.currentUser?.phone, equals('13812345678'));
       expect(authVm.currentUser?.email, equals('yunfeng@werun.studio'));
       expect(authVm.currentUser?.organization, equals('IcePhone'));
-      expect(authVm.currentUser?.subDepartment, equals('移动端'));
-      expect(authVm.currentUser?.department, equals('IcePhone · 移动端'));
+      expect(authVm.currentUser?.department, equals('IcePhone'));
       expect(authVm.currentUser?.avatarChar, equals('峰'));
+    });
+
+    testWidgets('部门负责人的所属部门和角色不可编辑', (tester) async {
+      final lead = MockData.users.first.copyWith(departmentLead: true);
+      final leadVm = AuthViewModel(authRepository: MockAuthRepository(initialUser: lead));
+      addTearDown(leadVm.dispose);
+      await tester.pumpWidget(ChangeNotifierProvider.value(
+        value: leadVm,
+        child: const MaterialApp(home: EditProfileView()),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text(lead.department), findsOneWidget);
+      expect(find.text('部门负责人不可自行更换部门'), findsOneWidget);
+      expect(find.byType(SegmentedButton<String>), findsNothing);
+      expect(find.byType(SwitchListTile), findsNothing);
     });
 
     testWidgets('Navigation from ProfileView to EditProfileView updates ProfileView immediately',

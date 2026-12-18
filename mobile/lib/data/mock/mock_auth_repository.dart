@@ -80,7 +80,8 @@ class MockAuthRepository implements IAuthRepository {
     String? email,
     required UserRole role,
     String? organization,
-    String? subDepartment,
+    bool departmentLead = false,
+    String? inviteCode,
     String? number,
   }) async {
     await Future.delayed(const Duration(milliseconds: 200));
@@ -91,20 +92,12 @@ class MockAuthRepository implements IAuthRepository {
       throw Exception('该手机号已注册，请直接登录');
     }
 
-    if (role == UserRole.student) {
-      if (organization == null || organization.isEmpty) {
-        throw Exception('学生必须选择归属组织 (WeRun 或 IcePhone)');
-      }
-      if (subDepartment == null || subDepartment.isEmpty) {
-        throw Exception('学生必须选择所属二级部门');
-      }
+    if (role.isTeacher || departmentLead) {
+      throw Exception('邀请注册需连接服务器验证');
     }
-
-    final formattedDept = DepartmentConstants.formatDepartment(
-      role: role,
-      organization: organization,
-      subDepartment: subDepartment,
-    );
+    if (!DepartmentConstants.studentOrganizations.contains(organization)) {
+      throw Exception('请选择所属部门 (IcePhone 或 WeRun)');
+    }
 
     final userNumber = (number != null && number.trim().isNotEmpty)
         ? number.trim()
@@ -118,9 +111,7 @@ class MockAuthRepository implements IAuthRepository {
       gender: gender,
       role: role,
       email: email?.trim().isNotEmpty == true ? email!.trim() : null,
-      organization: role == UserRole.student ? organization : null,
-      subDepartment: role == UserRole.student ? subDepartment : null,
-      department: formattedDept,
+      organization: organization,
       number: userNumber,
       bio: '新入驻成员',
     );
@@ -167,7 +158,6 @@ class MockAuthRepository implements IAuthRepository {
     bool clearEmail = false,
     UserGender? gender,
     String? organization,
-    String? subDepartment,
     String? phone,
   }) async {
     await Future.delayed(const Duration(milliseconds: 100));
@@ -176,18 +166,11 @@ class MockAuthRepository implements IAuthRepository {
       throw Exception('用户不存在');
     }
     final current = MockData.users[index];
-    final updatedRole = current.role;
-    final updatedOrg = updatedRole == UserRole.student
-        ? (organization ?? current.organization)
-        : null;
-    final updatedSubDept = updatedRole == UserRole.student
-        ? (subDepartment ?? current.subDepartment)
-        : null;
-    final updatedDept = DepartmentConstants.formatDepartment(
-      role: updatedRole,
-      organization: updatedOrg,
-      subDepartment: updatedSubDept,
-    );
+    if (organization != null && organization != current.organization &&
+        (!current.canChangeDepartment ||
+            !DepartmentConstants.studentOrganizations.contains(organization))) {
+      throw Exception('无法修改所属部门');
+    }
     final updatedUser = current.copyWith(
       name: name?.trim().isNotEmpty == true ? name!.trim() : current.name,
       bio: bio,
@@ -195,9 +178,7 @@ class MockAuthRepository implements IAuthRepository {
       email: email,
       clearEmail: clearEmail,
       gender: gender ?? current.gender,
-      organization: updatedOrg,
-      subDepartment: updatedSubDept,
-      department: updatedDept,
+      organization: organization,
       phone: phone?.trim().isNotEmpty == true ? phone!.trim() : current.phone,
     );
     MockData.users[index] = updatedUser;

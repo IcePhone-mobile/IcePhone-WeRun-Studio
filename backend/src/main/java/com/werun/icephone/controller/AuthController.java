@@ -11,6 +11,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -24,6 +26,11 @@ public class AuthController {
 
     private final AuthService authService;
 
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public Result<Void> handleUnreadableRequest() {
+        return Result.error(400, "认证请求格式不正确");
+    }
+
     @Operation(summary = "手机号与密码登录")
     @PostMapping("/login")
     public Result<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
@@ -31,7 +38,7 @@ public class AuthController {
         return Result.success(response, "登录成功");
     }
 
-    @Operation(summary = "新成员注册 (强制执行 WeRun/IcePhone 组织架构规则)")
+    @Operation(summary = "新成员注册", description = "学生选择 IcePhone 或 WeRun；部门负责人和管理员/教师注册须提交有效的一次性邀请。")
     @PostMapping("/register")
     public Result<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
         AuthResponse response = authService.register(request);

@@ -22,6 +22,7 @@ public class PostDTO implements Serializable {
     private String authorName;
     private Integer authorGender;
     private String authorRole;
+    private boolean authorDepartmentLead;
     private String department;
     private String content;
     private List<String> images;
