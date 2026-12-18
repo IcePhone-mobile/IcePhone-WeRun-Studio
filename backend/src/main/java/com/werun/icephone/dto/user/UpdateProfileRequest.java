@@ -32,5 +32,6 @@ public class UpdateProfileRequest implements Serializable {
 
     private String organization;
 
+    /** 旧客户端兼容字段，新版不传。 */
     private String subDepartment;
 }

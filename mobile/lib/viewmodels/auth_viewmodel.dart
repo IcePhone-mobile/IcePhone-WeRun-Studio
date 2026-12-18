@@ -107,7 +107,8 @@ class AuthViewModel extends ChangeNotifier {
     String? email,
     required UserRole role,
     String? organization,
-    String? subDepartment,
+    bool departmentLead = false,
+    String? inviteCode,
     String? number,
   }) => _signIn(
     () => _authRepo.register(
@@ -118,7 +119,8 @@ class AuthViewModel extends ChangeNotifier {
       email: email,
       role: role,
       organization: organization,
-      subDepartment: subDepartment,
+      departmentLead: departmentLead,
+      inviteCode: inviteCode,
       number: number,
     ),
     phone: phone,
@@ -226,7 +228,6 @@ class AuthViewModel extends ChangeNotifier {
     bool clearEmail = false,
     UserGender? gender,
     String? organization,
-    String? subDepartment,
     String? phone,
   }) async {
     if (_currentUser == null || _isLoading) return false;
@@ -245,7 +246,6 @@ class AuthViewModel extends ChangeNotifier {
         clearEmail: clearEmail,
         gender: gender,
         organization: organization,
-        subDepartment: subDepartment,
         phone: phone,
       );
       if (_disposed || revision != _authRevision) return false;

@@ -273,7 +273,10 @@ class _FeedListViewState extends State<FeedListView> {
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            RoleBadge(role: post.authorRole),
+                            RoleBadge(
+                              role: post.authorRole,
+                              departmentLead: post.authorDepartmentLead,
+                            ),
                             if (post.isPinned) const PinnedBadge(),
                           ],
                         ),

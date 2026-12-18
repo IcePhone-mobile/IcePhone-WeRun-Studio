@@ -9,7 +9,7 @@ abstract class IAuthRepository {
   Future<UserModel> login({required String phone, required String password});
 
   /// 用户注册
-  /// 包含必填字段：手机号、密码、姓名、性别、身份 (学生/教师)
+  /// 包含必填字段：手机号、密码、姓名、性别、身份 (学生/管理员或教师)
   /// 选填字段：邮箱、学号/工号
   /// 若为学生，则必选组织 (WeRun / IcePhone) 与对应二级部门
   Future<UserModel> register({
@@ -20,7 +20,8 @@ abstract class IAuthRepository {
     String? email,
     required UserRole role,
     String? organization,
-    String? subDepartment,
+    bool departmentLead = false,
+    String? inviteCode,
     String? number,
   });
 
@@ -43,7 +44,6 @@ abstract class IAuthRepository {
     bool clearEmail = false,
     UserGender? gender,
     String? organization,
-    String? subDepartment,
     String? phone,
   });
 }

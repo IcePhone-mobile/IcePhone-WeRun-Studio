@@ -23,7 +23,6 @@ class _EditProfileViewState extends State<EditProfileView> {
 
   late UserGender _gender;
   String? _organization;
-  String? _subDepartment;
   bool _isInitialized = false;
 
   @override
@@ -37,17 +36,13 @@ class _EditProfileViewState extends State<EditProfileView> {
         _emailController = TextEditingController(text: user.email ?? '');
         _phoneController = TextEditingController(text: user.phone);
         _gender = user.gender;
-        _organization = user.organization ?? DepartmentConstants.weRun;
-        _subDepartment = user.subDepartment ??
-            DepartmentConstants.getSubDepartments(_organization!).first;
+        _organization = user.organization;
       } else {
         _nameController = TextEditingController();
         _bioController = TextEditingController();
         _emailController = TextEditingController();
         _phoneController = TextEditingController();
         _gender = UserGender.male;
-        _organization = DepartmentConstants.weRun;
-        _subDepartment = DepartmentConstants.weRunSubDepartments.first;
       }
       _isInitialized = true;
     }
@@ -84,7 +79,8 @@ class _EditProfileViewState extends State<EditProfileView> {
     if (!_formKey.currentState!.validate()) return;
 
     final authVm = context.read<AuthViewModel>();
-    final isStudent = authVm.currentUser?.role == UserRole.student;
+    final user = authVm.currentUser;
+    if (user == null) return;
 
     final bioText = _bioController.text.trim();
     final emailText = _emailController.text.trim();
@@ -97,8 +93,9 @@ class _EditProfileViewState extends State<EditProfileView> {
       clearEmail: emailText.isEmpty,
       phone: _phoneController.text.trim(),
       gender: _gender,
-      organization: isStudent ? _organization : null,
-      subDepartment: isStudent ? _subDepartment : null,
+      organization: user.canChangeDepartment && _organization != user.organization
+          ? _organization
+          : null,
     );
 
     if (mounted) {
@@ -137,9 +134,6 @@ class _EditProfileViewState extends State<EditProfileView> {
     }
 
     final isStudent = user.role == UserRole.student;
-    final availableSubDepts = _organization != null
-        ? DepartmentConstants.getSubDepartments(_organization!)
-        : <String>[];
 
     return AppBackground(
       opacity: 0.12,
@@ -328,7 +322,7 @@ class _EditProfileViewState extends State<EditProfileView> {
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            '学生组织与部门设置',
+                            '所属部门',
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.bold,
@@ -339,67 +333,23 @@ class _EditProfileViewState extends State<EditProfileView> {
                       ),
                       const SizedBox(height: 12),
 
-                      // 所属组织
-                      Row(
-                        children: [
-                          const Text('所属组织', style: TextStyle(fontSize: 13)),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: SegmentedButton<String>(
-                              segments: const [
-                                ButtonSegment(
-                                  value: DepartmentConstants.weRun,
-                                  label: Text('WeRun'),
-                                ),
-                                ButtonSegment(
-                                  value: DepartmentConstants.icePhone,
-                                  label: Text('IcePhone'),
-                                ),
-                              ],
-                              selected: {_organization ?? DepartmentConstants.weRun},
-                              onSelectionChanged: (val) {
-                                setState(() {
-                                  _organization = val.first;
-                                  _subDepartment = DepartmentConstants
-                                      .getSubDepartments(_organization!)
-                                      .first;
-                                });
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-
-                      // 二级部门
-                      Row(
-                        children: [
-                          const Text('二级方向', style: TextStyle(fontSize: 13)),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: SegmentedButton<String>(
-                              segments: availableSubDepts.map((d) {
-                                return ButtonSegment(
-                                  value: d,
-                                  label: Text(d),
-                                );
-                              }).toList(),
-                              selected: {
-                                availableSubDepts.contains(_subDepartment)
-                                    ? _subDepartment!
-                                    : (availableSubDepts.isNotEmpty
-                                        ? availableSubDepts.first
-                                        : '')
-                              },
-                              onSelectionChanged: (val) {
-                                setState(() {
-                                  _subDepartment = val.first;
-                                });
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
+                      if (user.canChangeDepartment)
+                        SegmentedButton<String>(
+                          segments: DepartmentConstants.studentOrganizations
+                              .map((org) => ButtonSegment(value: org, label: Text(org)))
+                              .toList(),
+                          emptySelectionAllowed: _organization == null,
+                          selected: {?_organization},
+                          onSelectionChanged: (value) =>
+                              setState(() => _organization = value.first),
+                        )
+                      else ...[
+                        Text(user.department),
+                        Text(
+                          '部门负责人不可自行更换部门',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
                     ],
                   ),
                 ),

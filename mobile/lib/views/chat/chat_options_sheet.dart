@@ -100,7 +100,10 @@ class _ChatOptionsSheetState extends State<ChatOptionsSheet> {
                                   ),
                                 ),
                                 const SizedBox(width: 6),
-                                RoleBadge(role: widget.partner.role),
+                                RoleBadge(
+                                  role: widget.partner.role,
+                                  departmentLead: widget.partner.isDepartmentLead,
+                                ),
                               ],
                             ),
                             const SizedBox(height: 5),
@@ -389,7 +392,10 @@ class UserProfileDialog extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    RoleBadge(role: user.role),
+                    RoleBadge(
+                      role: user.role,
+                      departmentLead: user.isDepartmentLead,
+                    ),
                   ],
                 ),
                 const SizedBox(height: 8),

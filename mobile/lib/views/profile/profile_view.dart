@@ -66,7 +66,10 @@ class ProfileView extends StatelessWidget {
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                RoleBadge(role: user.role),
+                                RoleBadge(
+                                  role: user.role,
+                                  departmentLead: user.isDepartmentLead,
+                                ),
                               ],
                             ),
                             const SizedBox(height: 6),

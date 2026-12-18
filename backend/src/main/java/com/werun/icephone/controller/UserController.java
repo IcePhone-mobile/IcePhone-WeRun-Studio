@@ -30,7 +30,7 @@ public class UserController {
         return Result.success(user);
     }
 
-    @Operation(summary = "更新当前登录用户资料")
+    @Operation(summary = "更新当前登录用户资料", description = "普通学生可修改一级部门；不能修改角色或负责人资格，负责人不能自行换部门。")
     @PutMapping("/profile")
     public Result<UserDTO> updateMyProfile(@Valid @RequestBody UpdateProfileRequest request) {
         String userId = UserContext.getUserId();
@@ -46,7 +46,7 @@ public class UserController {
         return Result.success(null, "密码已重置，请重新登录");
     }
 
-    @Operation(summary = "获取组织全体通讯录列表 (按角色与技术方向归类)")
+    @Operation(summary = "获取组织全体通讯录列表（按角色与一级部门排序）")
     @GetMapping("/contacts")
     public Result<List<UserDTO>> getContacts() {
         List<UserDTO> contacts = userService.getAllContacts();

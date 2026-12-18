@@ -12,7 +12,7 @@ void main() {
         name: '李云泽',
         gender: UserGender.male,
         role: UserRole.student,
-        department: 'WeRun · 前端',
+        organization: 'WeRun',
         number: '20230101',
       );
       expect(student1.avatarChar, equals('泽'));
@@ -23,29 +23,42 @@ void main() {
         name: '周明辉',
         gender: UserGender.male,
         role: UserRole.teacher,
-        department: '教师',
         number: 'T10086',
       );
       expect(teacher1.avatarChar, equals('辉'));
     });
 
-    test('DepartmentConstants student categorization rules', () {
-      expect(DepartmentConstants.studentOrganizations, equals(['WeRun', 'IcePhone']));
-      expect(DepartmentConstants.getSubDepartments('WeRun'), equals(['前端', '后端']));
-      expect(DepartmentConstants.getSubDepartments('IcePhone'), equals(['移动端', '小程序端']));
+    test('legacy profile is normalized without granting membership privileges', () {
+      expect(DepartmentConstants.studentOrganizations, ['IcePhone', 'WeRun']);
+      final student = UserModel.fromJson({
+        'role': 'STUDENT',
+        'department': 'IcePhone · 移动端',
+        'subDepartment': '移动端',
+      });
+      expect(student.organization, 'IcePhone');
+      expect(student.department, 'IcePhone');
+      expect(student.isDepartmentLead, isFalse);
+      expect(student.canChangeDepartment, isTrue);
+      expect(student.toJson().containsKey('subDepartment'), isFalse);
+    });
 
-      // 验证部门格式化
-      final studentDept = DepartmentConstants.formatDepartment(
-        role: UserRole.student,
-        organization: 'WeRun',
-        subDepartment: '前端',
-      );
-      expect(studentDept, equals('WeRun · 前端'));
+    test('lead membership survives cached profile round-trip without changing role', () {
+      final lead = UserModel.fromJson({
+        'role': 'STUDENT',
+        'organization': 'WeRun',
+        'departmentLead': true,
+      });
+      final cached = UserModel.fromJson(lead.copyWith(name: '负责人').toJson());
+      expect(cached.role, UserRole.student);
+      expect(cached.isDepartmentLead, isTrue);
+      expect(cached.canChangeDepartment, isFalse);
+      expect(cached.department, 'WeRun');
+      expect(cached.role.memberLabel(departmentLead: cached.isDepartmentLead), '部门负责人');
 
-      final teacherDept = DepartmentConstants.formatDepartment(
-        role: UserRole.teacher,
-      );
-      expect(teacherDept, equals('教师'));
+      final staff = UserModel.fromJson({'role': 'TEACHER', 'departmentLead': true});
+      expect(staff.department, '管理员/教师');
+      expect(staff.isDepartmentLead, isFalse);
+      expect(staff.canChangeDepartment, isFalse);
     });
 
     testWidgets('AppTheme avatar colors conform to gender and brightness',

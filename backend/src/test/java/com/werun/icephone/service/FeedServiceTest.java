@@ -44,7 +44,7 @@ class FeedServiceTest {
 
         assertNotNull(post1);
         assertEquals("李云泽", post1.getAuthorName());
-        assertEquals("WeRun · 前端", post1.getDepartment());
+        assertEquals("WeRun", post1.getDepartment());
         assertTrue(post1.getIsLiked(), "李云泽应已点赞 post_1");
         assertEquals(2, post1.getImages().size());
         assertEquals(16, post1.getLikeCount());
@@ -62,7 +62,7 @@ class FeedServiceTest {
         PostDTO created = feedService.createPost("u_student_2", request);
         assertNotNull(created.getId());
         assertEquals("苏晓月", created.getAuthorName());
-        assertEquals("WeRun · 后端", created.getDepartment());
+        assertEquals("WeRun", created.getDepartment());
         assertEquals(2, created.getImages().size());
         assertEquals(0, created.getLikeCount());
         assertEquals(0, created.getCommentCount());

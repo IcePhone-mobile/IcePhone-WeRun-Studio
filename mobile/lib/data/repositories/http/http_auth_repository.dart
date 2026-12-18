@@ -65,19 +65,20 @@ class HttpAuthRepository implements IAuthRepository {
     String? email,
     required UserRole role,
     String? organization,
-    String? subDepartment,
+    bool departmentLead = false,
+    String? inviteCode,
     String? number,
   }) async {
+    final needsInvite = role.isTeacher || departmentLead;
     final body = {
       'phone': phone.trim(),
       'password': password,
       'name': name.trim(),
       'gender': gender == UserGender.male ? 1 : 2,
       'role': role == UserRole.teacher ? 'TEACHER' : 'STUDENT',
-      'organization': role == UserRole.student ? organization : null,
-      'subDepartment': role == UserRole.student
-          ? (subDepartment ?? '前端')
-          : '教师',
+      if (role.isStudent) 'organization': organization,
+      if (role.isStudent && departmentLead) 'departmentLead': true,
+      if (needsInvite && inviteCode != null) 'inviteCode': inviteCode.trim(),
       'studentOrTeacherId': (number != null && number.trim().isNotEmpty)
           ? number.trim()
           : null,
@@ -130,7 +131,6 @@ class HttpAuthRepository implements IAuthRepository {
     bool clearEmail = false,
     UserGender? gender,
     String? organization,
-    String? subDepartment,
     String? phone,
   }) async {
     final body = <String, dynamic>{};
@@ -138,7 +138,6 @@ class HttpAuthRepository implements IAuthRepository {
     if (phone != null) body['phone'] = phone.trim();
     if (gender != null) body['gender'] = gender == UserGender.male ? 1 : 2;
     if (organization != null) body['organization'] = organization;
-    if (subDepartment != null) body['subDepartment'] = subDepartment;
     if (clearBio) {
       body['bio'] = '';
     } else if (bio != null) {

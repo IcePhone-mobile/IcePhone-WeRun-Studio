@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:icephone_mobile/core/network/api_client.dart';
 import 'package:icephone_mobile/core/network/api_exception.dart';
 import 'package:icephone_mobile/core/storage/session_token_store.dart';
+import 'package:icephone_mobile/data/models/user_model.dart';
 import 'package:icephone_mobile/data/repositories/http/http_auth_repository.dart';
 
 void main() {
@@ -146,6 +147,76 @@ void main() {
     expect(await change(), isTrue);
     expect(store.tokens, isNull);
     expect(api.token, isNull);
+  });
+
+  test('registration sends only fields valid for the requested role', () async {
+    final bodies = <Map<String, dynamic>>[];
+    final api = await client((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/auth/register');
+      expect(request.url.query, isEmpty);
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      bodies.add(body);
+      return response(200, {
+        ...next,
+        'user': {
+          'role': body['role'],
+          'organization': body['organization'],
+          'departmentLead': body['departmentLead'] ?? false,
+        },
+      });
+    });
+    final repo = HttpAuthRepository(apiClient: api);
+    Future<UserModel> register(UserRole role, {bool lead = false}) =>
+        repo.register(
+          phone: '13800000026',
+          password: 'test-password',
+          name: '测试成员',
+          gender: UserGender.male,
+          role: role,
+          organization: 'IcePhone',
+          departmentLead: lead,
+          inviteCode: ' test-invite ',
+        );
+
+    expect((await register(UserRole.student)).isDepartmentLead, isFalse);
+    expect(
+      (await register(UserRole.student, lead: true)).isDepartmentLead,
+      isTrue,
+    );
+    final staff = await register(UserRole.teacher, lead: true);
+    expect(staff.department, '管理员/教师');
+    expect(staff.toJson().containsKey('inviteCode'), isFalse);
+    expect(bodies[0]['role'], 'STUDENT');
+    expect(bodies[0]['organization'], 'IcePhone');
+    expect(bodies[0].containsKey('inviteCode'), isFalse);
+    expect(bodies[0].containsKey('departmentLead'), isFalse);
+    expect(bodies[1]['role'], 'STUDENT');
+    expect(bodies[1]['organization'], 'IcePhone');
+    expect(bodies[1]['departmentLead'], isTrue);
+    expect(bodies[1]['inviteCode'], 'test-invite');
+    expect(bodies[2]['role'], 'TEACHER');
+    expect(bodies[2]['inviteCode'], 'test-invite');
+    expect(bodies[2].containsKey('organization'), isFalse);
+    expect(bodies[2].containsKey('departmentLead'), isFalse);
+    expect(bodies.every((body) => !body.containsKey('subDepartment')), isTrue);
+  });
+
+  test('invalid invitation does not create or change a session', () async {
+    final api = await client((_) async => response(403));
+    final repo = HttpAuthRepository(apiClient: api);
+    await expectLater(
+      repo.register(
+        phone: '13800000026',
+        password: 'test-password',
+        name: '测试成员',
+        gender: UserGender.male,
+        role: UserRole.teacher,
+        inviteCode: 'test-invalid',
+      ),
+      throwsCode(403),
+    );
+    expect(store.tokens, same(first));
   });
 
   test(

@@ -324,7 +324,10 @@ class _PostDetailViewState extends State<PostDetailView> {
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              RoleBadge(role: currentPost.authorRole),
+                              RoleBadge(
+                                role: currentPost.authorRole,
+                                departmentLead: currentPost.authorDepartmentLead,
+                              ),
                               if (currentPost.isPinned) const PinnedBadge(),
                             ],
                           ),

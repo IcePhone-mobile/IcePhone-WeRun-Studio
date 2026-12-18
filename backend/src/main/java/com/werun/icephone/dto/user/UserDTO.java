@@ -23,6 +23,7 @@ public class UserDTO implements Serializable {
     private Integer gender;
     private String role;
     private String organization;
+    private boolean departmentLead;
     private String subDepartment;
     private String studentOrTeacherId;
     private String email;
@@ -50,6 +51,7 @@ public class UserDTO implements Serializable {
                 .gender(entity.getGender())
                 .role(entity.getRole())
                 .organization(entity.getOrganization())
+                .departmentLead(Boolean.TRUE.equals(entity.getDepartmentLead()))
                 .subDepartment(entity.getSubDepartment())
                 .studentOrTeacherId(entity.getStudentOrTeacherId())
                 .email(entity.getEmail())

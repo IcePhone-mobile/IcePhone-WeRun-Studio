@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:icephone_mobile/data/models/monthly_stat_model.dart';
 import 'package:icephone_mobile/data/models/post_model.dart';
+import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/stats_viewmodel.dart';
 import 'package:icephone_mobile/views/common/app_avatar.dart';
 import 'package:icephone_mobile/views/common/app_background.dart';
@@ -24,7 +25,9 @@ class _StudentPostsDrilldownViewState extends State<StudentPostsDrilldownView> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<StatsViewModel>().openDrillDown(widget.student);
+      if (mounted && context.read<AuthViewModel>().isTeacher) {
+        context.read<StatsViewModel>().openDrillDown(widget.student);
+      }
     });
   }
 
@@ -57,7 +60,9 @@ class _StudentPostsDrilldownViewState extends State<StudentPostsDrilldownView> {
       ),
     );
 
-    if (confirmed == true && context.mounted) {
+    if (confirmed == true &&
+        context.mounted &&
+        context.read<AuthViewModel>().isTeacher) {
       final success = await statsVm.deleteDrillDownPost(post.id);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -72,6 +77,12 @@ class _StudentPostsDrilldownViewState extends State<StudentPostsDrilldownView> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.watch<AuthViewModel>().isTeacher) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: Text('管理员/教师专属模块')),
+      );
+    }
     final theme = Theme.of(context);
     final statsVm = context.watch<StatsViewModel>();
 

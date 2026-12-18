@@ -44,15 +44,17 @@ class StatsServiceTest {
                 .orElse(null);
 
         assertNotNull(liyunze);
-        assertEquals("WeRun · 前端", liyunze.getDepartment());
+        assertEquals("WeRun", liyunze.getDepartment());
         assertEquals("20230101", liyunze.getStudentNo());
         assertTrue(liyunze.getPostCount() >= 1);
         assertTrue(liyunze.getLikeReceivedCount() >= 16);
     }
 
     @Test
-    @DisplayName("部门精准筛选：支持按技术方向过滤学生统计")
+    @DisplayName("一级部门筛选覆盖全部成员，旧过滤值仅匹配原有方向")
     void testDepartmentFilter() {
+        assertEquals(2, statsService.getMonthlyStats("2026-10", "WeRun", "u_teacher_1").size());
+        assertEquals(2, statsService.getMonthlyStats("2026-10", "IcePhone", "u_teacher_1").size());
         List<StudentMonthlyStatDTO> weRunFrontend = statsService.getMonthlyStats("2026-10", "WeRun · 前端", "u_teacher_1");
         assertNotNull(weRunFrontend);
         assertEquals(1, weRunFrontend.size());
@@ -87,7 +89,7 @@ class StatsServiceTest {
         PostDTO post = posts.get(0);
         assertEquals("u_student_1", post.getAuthorId());
         assertEquals("李云泽", post.getAuthorName());
-        assertEquals("WeRun · 前端", post.getDepartment());
+        assertEquals("WeRun", post.getDepartment());
     }
 
     @Test
@@ -101,7 +103,7 @@ class StatsServiceTest {
         // 校验包含 BOM 字符
         assertTrue(csvContent.startsWith("\uFEFF"));
         // 校验包含表头
-        assertTrue(csvContent.contains("学号,姓名,性别,所属组织,技术方向,统计月份,月度发帖量,累计获赞数,累计获评数,最近发帖时间"));
+        assertTrue(csvContent.contains("学号,姓名,性别,所属部门,统计月份,月度发帖量,累计获赞数,累计获评数,最近发帖时间"));
         // 校验包含学生行
         assertTrue(csvContent.contains("李云泽"));
         assertTrue(csvContent.contains("苏晓月"));

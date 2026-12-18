@@ -234,7 +234,10 @@ class _MemberProfileBody extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          RoleBadge(role: member.role),
+                          RoleBadge(
+                            role: member.role,
+                            departmentLead: member.isDepartmentLead,
+                          ),
                         ],
                       ),
                       const SizedBox(height: 6),
@@ -346,10 +349,8 @@ class _MemberProfileBody extends StatelessWidget {
       rows.add(_buildInfoRow(
         theme,
         icon: Icons.apartment_rounded,
-        label: '所属组织',
-        value: member.subDepartment == null
-            ? member.organization!
-            : '${member.organization} · ${member.subDepartment}',
+        label: '所属部门',
+        value: member.department,
       ));
     }
 

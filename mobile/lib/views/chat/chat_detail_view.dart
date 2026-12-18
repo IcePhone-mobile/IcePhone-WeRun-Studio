@@ -264,7 +264,10 @@ class _ChatDetailViewState extends State<ChatDetailView> {
                         ),
                       ),
                       const SizedBox(width: 6),
-                      RoleBadge(role: widget.partner.role),
+                      RoleBadge(
+                        role: widget.partner.role,
+                        departmentLead: widget.partner.isDepartmentLead,
+                      ),
                     ],
                   ),
                   Text(
