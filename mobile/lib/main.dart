@@ -9,16 +9,19 @@ import 'package:icephone_mobile/data/mock/mock_chat_repository.dart';
 import 'package:icephone_mobile/data/mock/mock_feed_repository.dart';
 import 'package:icephone_mobile/data/mock/mock_member_repository.dart';
 import 'package:icephone_mobile/data/mock/mock_stats_repository.dart';
+import 'package:icephone_mobile/data/mock/mock_task_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_auth_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_chat_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_feed_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_member_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_stats_repository.dart';
+import 'package:icephone_mobile/data/repositories/http/http_task_repository.dart';
 import 'package:icephone_mobile/data/repositories/auth_repository.dart';
 import 'package:icephone_mobile/data/repositories/chat_repository.dart';
 import 'package:icephone_mobile/data/repositories/feed_repository.dart';
 import 'package:icephone_mobile/data/repositories/member_repository.dart';
 import 'package:icephone_mobile/data/repositories/stats_repository.dart';
+import 'package:icephone_mobile/data/repositories/task_repository.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/chat_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/feed_viewmodel.dart';
@@ -49,6 +52,7 @@ class IcePhoneApp extends StatelessWidget {
   final IFeedRepository? feedRepository;
   final IStatsRepository? statsRepository;
   final IMemberRepository? memberRepository;
+  final ITaskRepository? taskRepository;
   final bool isMock;
   final ThemeMode initialThemeMode;
 
@@ -59,6 +63,7 @@ class IcePhoneApp extends StatelessWidget {
     this.feedRepository,
     this.statsRepository,
     this.memberRepository,
+    this.taskRepository,
     this.isMock = false,
     this.initialThemeMode = ThemeMode.system,
   });
@@ -77,12 +82,17 @@ class IcePhoneApp extends StatelessWidget {
     final effectiveStatsRepo =
         statsRepository ??
         (isMock ? MockStatsRepository() : HttpStatsRepository());
-    final effectiveMemberRepo = memberRepository ??
+    final effectiveMemberRepo =
+        memberRepository ??
         (isMock ? MockMemberRepository() : HttpMemberRepository());
+    final effectiveTaskRepo =
+        taskRepository ??
+        (isMock ? MockTaskRepository() : HttpTaskRepository());
 
     return MultiProvider(
       providers: [
         Provider<IMemberRepository>.value(value: effectiveMemberRepo),
+        Provider<ITaskRepository>.value(value: effectiveTaskRepo),
         ChangeNotifierProvider(
           create: (_) => ThemeViewModel(initialMode: initialThemeMode),
         ),
