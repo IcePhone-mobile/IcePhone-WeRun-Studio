@@ -306,13 +306,6 @@ class _WorkspaceBanner extends StatelessWidget {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '目标明确 · 责任到人 · 过程可追溯',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: foreground.withValues(alpha: 0.84),
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -332,6 +325,15 @@ class _WorkspaceBanner extends StatelessWidget {
                   label: const Text('统计'),
                 ),
             ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 52, top: 4),
+            child: Text(
+              '目标明确 · 责任到人 · 过程可追溯',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: foreground.withValues(alpha: 0.84),
+              ),
+            ),
           ),
           const SizedBox(height: 14),
           Wrap(
