@@ -100,10 +100,10 @@ class FeedServiceTest {
                 .content("测试评论：架构设计非常棒！")
                 .build();
 
-        CommentDTO commentDTO = feedService.addComment("post_2", "u_student_1", request);
+        CommentDTO commentDTO = feedService.addComment("post_2", "u_student_2", request);
         assertNotNull(commentDTO.getId());
         assertEquals("post_2", commentDTO.getPostId());
-        assertEquals("李云泽", commentDTO.getUserName());
+        assertEquals("苏晓月", commentDTO.getUserName());
         assertEquals("学生", commentDTO.getUserRole());
 
         // 获取评论列表验证
