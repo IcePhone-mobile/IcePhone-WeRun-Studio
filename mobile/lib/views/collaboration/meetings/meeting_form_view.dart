@@ -190,7 +190,7 @@ class _CreateMeetingDialogState extends State<_CreateMeetingDialog> {
                             ),
                             Expanded(
                               child: Text(
-                                member.name,
+                                member.label,
                                 style: const TextStyle(
                                   fontSize: 13,
                                   color: MeetingColors.ink,
