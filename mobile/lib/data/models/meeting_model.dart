@@ -479,7 +479,7 @@ class MeetingMember {
     required this.department,
   });
 
-  String get label => department.isEmpty ? name : '$name · $department';
+  String get label => department.isEmpty ? name : '$name·$department';
 
   factory MeetingMember.fromJson(Map<String, dynamic> json) {
     return MeetingMember(
