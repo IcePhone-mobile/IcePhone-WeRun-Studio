@@ -1,6 +1,6 @@
 # IcePhone / WeRun Studio 后端服务接口文档
 
-> **版本**：v1.2.0 (阶段一与阶段二全面交付)  
+> **版本**：v1.3.0 (新增实验室协作任务模块)
 > **服务协议**：HTTP/1.1 & WebSocket (RFC 6455)  
 > **基础请求地址**：`http://localhost:8088`  
 > **WebSocket 网关地址**：`ws://localhost:8088/ws/chat`  
@@ -56,7 +56,13 @@
   - [7.2 获取数据看板宏观总览指标](#72-获取数据看板宏观总览指标)
   - [7.3 穿透查看指定学生在某月发布的全部动态详情](#73-穿透查看指定学生在某月发布的全部动态详情)
   - [7.4 导出月度学生发帖统计 CSV 报表](#74-导出月度学生发帖统计-csv-报表)
-- [八、 常用调试脚本与用例](#八-常用调试脚本与用例)
+- [八、 实验室协作任务模块 (`/api/tasks`)](#八-实验室协作任务模块-apitasks)
+  - [8.1 角色权限、时间与写入约定](#81-角色权限时间与写入约定)
+  - [8.2 接口清单](#82-接口清单)
+  - [8.3 核心视图与状态机](#83-核心视图与状态机)
+  - [8.4 任务统计口径](#84-任务统计口径)
+  - [8.5 联调示例](#85-联调示例)
+- [九、 常用调试脚本与用例](#九-常用调试脚本与用例)
 
 ---
 
@@ -81,6 +87,7 @@
 | `401` | **未授权**：未提供 Token、Token 已过期、签名非法或会话已撤销 |
 | `403` | **无权限**：角色权限受限（如学生尝试访问教师管理操作） |
 | `404` | **未找到**：目标用户、会话或资源不存在 |
+| `409` | **状态或版本冲突**：任务已流转、重复审批、结项条件未满足，或提交的 `expectedVersion` 已过期 |
 | `500` | **系统业务错误**：服务器内部异常或数据库操作失败 |
 
 ### 1.3 身份鉴权机制 (JWT)
@@ -1011,7 +1018,213 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
 ---
 
-## 八、 常用调试脚本与用例
+## 八、 实验室协作任务模块 (`/api/tasks`)
+
+对应《实验室协作与管理平台建设提案》**4.1 任务发起、分派与统计**。覆盖项目、独立任务、子任务分派与开放认领、执行提交、退回重提、成果审核、延期、转派、取消、重开、调整结项要求、项目结项及统计面板。
+
+### 8.1 角色权限、时间与写入约定
+
+1. **身份来源**：所有接口都需要 `Authorization: Bearer <JWT>`。操作者只从 JWT 对应的 `UserContext` 解析，请求体中的 `userId`、`role` 或部门均不能用于提权。
+2. **管理者定义**：
+   - `TEACHER` 是全局管理员，可管理任意部门的项目与任务，并查看任务统计。
+   - `STUDENT` 只有在 `departmentLead=true` 时是**部门负责人**；仅能管理归属本部门（`organization`）的项目、子任务和独立任务，并且只能查看本部门统计。负责人不能管理 `合作项目`。
+   - 普通成员没有管理权；可查看与本人相关的任务，并在未结项的项目中认领开放子任务。
+3. **项目归属 `scope`**：
+   - 项目支持 `IcePhone`、`WeRun`、`合作项目`；独立任务只支持 `IcePhone`、`WeRun`。
+   - 教师创建时必须显式指定；部门负责人省略时取本部门，传入其他部门会被拒绝。
+4. **时间格式**：任务截止时间等业务时间使用组织时区 `Asia/Shanghai` 的**无时区本地时间**，输入示例 `2026-12-31T18:00`，响应形如 `2026-12-31T18:00:00`。截止时间必须是未来时间。
+5. **版本确认（乐观锁）**：项目结项、子任务写操作均须传 `expectedVersion`（取最近一次详情中的 `version`）。遗漏返回 `400`，过期或并发冲突返回 `409`，请重新拉取详情后再操作。`创建项目/子任务`可用 `requestId`（≤64 字符）做同一创建人的幂等重试；认领申请不需要版本号。
+6. **写操作返回最新详情**：每个写接口成功后返回最新 `ProjectDetailView` 或 `TaskDetailView`，其中 `version`、`allowedActions`、`events` 等已更新，客户端应直接用它刷新界面。
+7. **审计**：延期、转派、取消、退回、重开、调整结项要求、认领审批、结项等操作都要求或记录原因。管理者查看的任务详情及项目详情返回完整事件记录；普通成员只看到自己被裁剪的视图。
+
+### 8.2 接口清单
+
+以下路径均省略公共前缀 `/api/tasks`，全部需要 Bearer Token。
+
+| 方法 | 路径 | 说明 | 请求体／参数 |
+| :--- | :--- | :--- | :--- |
+| GET | `/workspace` | 当前用户工作台；返回可见项目、独立任务、角色能力和服务器当前时间 | 无 |
+| GET | `/candidates` | 当前用户可指派候选成员 | `projectId` 选填；创建项目/独立任务时留空，项目内指派时传入 |
+| POST | `/projects` | 创建项目并设置参与成员 | `title, goal, deliverable, dueAt, scope?, participantIds[], requestId?` |
+| GET | `/projects/{projectId}` | 项目详情；按管理者／参与者／本部门学生裁剪 | 无 |
+| POST | `/projects/{projectId}/close` | 确认项目整体结项 | `expectedVersion` |
+| POST | `/projects/{projectId}/tasks` | 为项目新增子任务 | `title, goal, deliverable, dueAt, assignmentMode?, assigneeId?, requiredForClose?, requestId?` |
+| POST | `/standalone` | 创建独立任务并直接指派 | `title, goal, deliverable, dueAt, scope?, assigneeId, requestId?` |
+| GET | `/{taskId}` | 查看子任务或独立任务详情 | 无 |
+| POST | `/{taskId}/start` | 当前执行人开始任务，`TODO → IN_PROGRESS` | `expectedVersion` |
+| POST | `/{taskId}/submit` | 当前执行人提交成果，进入 `REVIEW` | `summary?, link?, expectedVersion`；二者至少一项 |
+| POST | `/{taskId}/review` | 管理者审核待审核成果 | `decision: APPROVE\|RETURN, comment?, expectedVersion` |
+| POST | `/{taskId}/delay` | 管理者延期 | `dueAt, reason, expectedVersion` |
+| POST | `/{taskId}/transfer` | 管理者转派给新的合格执行人 | `assigneeId, reason, expectedVersion` |
+| POST | `/{taskId}/cancel` | 管理者取消未完成事项 | `reason, expectedVersion` |
+| POST | `/{taskId}/reopen` | 管理者重开已完成的项目子任务 | `reason, expectedVersion` |
+| POST | `/{taskId}/requirement` | 管理者把已取消的必需子任务调整为选做 | `reason, expectedVersion` |
+| POST | `/{taskId}/claims` | 项目参与成员申请认领开放子任务 | `statement?`，请求体可省略 |
+| POST | `/{taskId}/claims/{claimId}/approve` | 管理者通过认领申请 | `reason?, expectedVersion` |
+| POST | `/{taskId}/claims/{claimId}/reject` | 管理者拒绝认领申请 | `reason, expectedVersion` |
+| GET | `/statistics` | 任务统计面板 | `department?, taskFilter?, projectId?, from?, to?`，规则见 8.4 |
+
+#### 请求字段补充
+
+- **创建项目**：`title` 为项目名称（≤100 字），`goal` 为目标、`deliverable` 为交付要求；`participantIds` 至少 1 人。教师可选任意有效账号；部门负责人只能选本部门学生。
+- **创建项目子任务**：`assignmentMode=ASSIGN`（缺省）直接指派，须提供 `assigneeId`，任务进入 `TODO`；`assignmentMode=CLAIM` 为开放认领，不能提供 `assigneeId`，任务进入 `UNASSIGNED`。`requiredForClose` 缺省为 `true`。教师指派项目外成员时，会在同一事务中自动把该成员加入项目；负责人只能指派本部门且已在项目中的学生。
+- **创建独立任务**：必须有 `assigneeId`，不支持开放认领，不参与项目结项（`projectId=null`, `requiredForClose=false`）。教师可指派任意有效账号；负责人只能指派本部门学生。
+- **提交成果**：`summary` 为成果说明，`link` 为成果资料链接，二者至少填一项、各最多 1500 字符；支持文本链接，不提供文件上传接口。每次提交生成新轮次，历史轮次保留。
+- **审核**：`APPROVE` 通过，`comment` 选填；`RETURN` 退回，`comment` 必填并作为退回原因。退回后任务为 `RETURNED`，执行人可修改后重新提交。
+- **延期**：新 `dueAt` 必须晚于当前时间和原截止时间，原截止时间写入审计事件的 `fromValue`，新值写入 `toValue`。
+- **转派**：仅未完成且已有执行人的任务可转派；新执行人不能与当前执行人相同且须符合该部门/项目的指派范围；转派后状态回到 `TODO`，原成果和审核历史保留，但不再作为当前可审核成果。
+- **取消**：原因必填；取消后不可继续执行、提交、审核或再次取消。手动取消的必需子任务会阻止结项，除非通过 `/requirement` 调整为选做，或在结项前用 `/reopen` 重开（仅项目子任务可重开）。
+- **调整结项要求**：只能对已取消且仍是必需项的项目子任务操作，仅把 `requiredForClose` 改为 `false`，不恢复任务、不改变 `CANCELED` 状态。
+- **认领**：仅未结项项目里的 `UNASSIGNED` 开放任务；无法确认项目管理权的参与成员可申请，管理者不能申请。申请不改任务状态或执行人；同一任务同一成员最多一条记录。通过后任务变为 `TODO` 并指派给申请人，其他 `PENDING` 申请自动变为 `CLOSED`；拒绝原因必填，拒绝只影响该条申请，任务继续保持待分派。
+
+### 8.3 核心视图与状态机
+
+#### 主要视图字段
+
+- `WorkspaceView`：`serverNow`（以此校准钟表）、`canViewStats`、`canCreateWork`、`projects[]`、`standaloneTasks[]`。`projects` 项为 `ProjectSummaryView`，`standaloneTasks` 项为 `TaskSummaryView`。
+- `ProjectSummaryView`：`id, title, scope, status, closed, closedAt, dueAt, createdAt, canManage, isParticipant`；`status` 为 `OPEN` 或 `CLOSED`。
+- `ProjectDetailView`：在概要字段基础上增加 `goal, deliverable, createdBy(MemberView), updatedAt, version, summaryOnly, participants[], tasks[], progress{validCount,doneCount,rate}, canClose, closeBlockers[], allowedActions[], events[]`。管理者看到全部 `tasks` 和 `events`；普通参与者可能得到剪裁后的 `tasks`，`summaryOnly=true` 时只有概要。
+- `TaskSummaryView`：`id, title, projectId, projectTitle, scope, status, assignmentMode, dueAt, assigneeId, assigneeName, assigneeDepartment, requiredForClose, completedAt, canceledAt, version, currentOverdue, overdueDone, myClaimStatus`。
+- `TaskDetailView`：`id, title, projectId, projectTitle, scope, status, assignmentMode, goal, deliverable, dueAt, requiredForClose, assignee(MemberView或null), createdBy, createdAt, updatedAt, completedAt, canceledAt, cancelReason, version, projectClosed, currentOverdue, overdueDone, viewerRole, allowedActions[], canApplyClaim, canDecideClaims, myClaim, claims[], latestSubmission, submissions[], events[]`。注意详情中的执行人为嵌套对象 `assignee`，摘要里才是扁平的 `assigneeId/assigneeName`。
+- `TaskDetailView.viewerRole`：`MANAGER`、`ASSIGNEE`、`PARTICIPANT`、`VIEWER` 之一。`claims[]` 对管理者为全部申请，对普通成员只含本人申请；`latestSubmission` 仅当任务为 `REVIEW/RETURNED/DONE` 时给出，`submissions[]` 保留所有轮次；`events[]` 仅管理者可见。
+- `SubmissionView`：`id, taskId, roundNo, submitterId, submitterName, summary, link, status(PENDING|APPROVED|RETURNED), submittedAt, reviewerId, reviewerName, reviewComment, reviewedAt, completedAt`。
+- `ClaimView`：`id, taskId, applicant(MemberView), status(PENDING|APPROVED|REJECTED|CLOSED), statement, appliedAt, decidedBy, decidedAt, decisionReason, canDecide`。`canDecide` 表示当前查看者此刻是否有权审批该条申请，不代表申请状态。
+- `EventView`：`id, taskId, projectId, eventType, actor(MemberView), fromStatus, toStatus, fromValue, toValue, reason, createdAt`。事件类型包括 `PROJECT_CREATED`、`PROJECT_CLOSED`、`TASK_CREATED`、`TASK_ASSIGNED`、`TASK_STARTED`、`TASK_SUBMITTED`、`TASK_APPROVED`、`TASK_RETURNED`、`TASK_DELAYED`、`TASK_TRANSFERRED`、`TASK_CANCELED`、`TASK_REOPENED`、`TASK_REQUIREMENT_CHANGED`、`CLAIM_APPLIED`、`CLAIM_APPROVED`、`CLAIM_REJECTED`、`CLAIM_CLOSED`。
+
+#### 任务状态
+
+| 状态 | 含义 |
+| :--- | :--- |
+| `UNASSIGNED` | 待分派：项目内开放认领的任务尚无执行人 |
+| `TODO` | 待执行：已有主责人但尚未开始 |
+| `IN_PROGRESS` | 进行中：执行人已开始 |
+| `REVIEW` | 待审核：执行人已提交，等待管理者审核 |
+| `RETURNED` | 审核退回：等待原执行人修改并重新提交；统计时归入“进行中” |
+| `DONE` | 已完成：审核通过 |
+| `CANCELED` | 已取消：终结状态，不视为完成 |
+
+#### 状态流转与关键边界
+
+```text
+创建(ASSIGN) ──────────────► TODO ──start──► IN_PROGRESS ──submit──► REVIEW
+创建(CLAIM) ──► UNASSIGNED                          ▲                    │
+                    │ approveClaim 指派申请人         │ submit             ├─ APPROVE ─► DONE
+                    └──────────────────────────────► TODO                 └─ RETURN  ─► RETURNED ──submit──► REVIEW
+
+未完成、未取消的任务（TODO / IN_PROGRESS / RETURNED / REVIEW）
+  ├─ delay（管理者）：仅修改 dueAt，状态不变
+  ├─ transfer（管理者，须已有执行人）：执行人变更，状态回到 TODO
+  └─ cancel（管理者）：→ CANCELED
+
+DONE 的项目子任务 ──reopen（管理者，项目未结项）──► TODO（保留原执行人；清空当前 completedAt，历史提交和审核记录保留）
+CANCELED 且 requiredForClose=true 的项目子任务 ──requirement（管理者）──► CANCELED 且 requiredForClose=false
+```
+
+- **项目结项**：只有管理者可以结项。必须先满足 `canClose=true`：至少存在一条未取消子任务，并且所有 `requiredForClose=true` 的子任务都是 `DONE`。已取消的必需子任务不能算完成，需先重开或用 `/requirement` 改为选做；已取消的选做项不会阻止结项。结项成功后项目 `status=CLOSED, closed=true` 并写入 `closedAt`；未完成的选做子任务自动取消，待审认领自动关闭，项目内所有任务停止流转。`closeBlockers[]` 给出当前阻塞原因，可直接展示。
+- **`allowedActions`**：后端已按查看者和最新状态计算，前端应据此决定按钮可用性，而不是照状态自行猜测。任务动作：`START`（执行人且 TODO）、`SUBMIT`（执行人且 IN_PROGRESS/RETURNED）、`REVIEW`（管理者且 REVIEW）、`DELAY` / `CANCEL`（管理者且任务未完成未取消）、`TRANSFER`（同上且已有执行人）、`REOPEN`（管理者且项目任务 DONE、项目未结项）、`CHANGE_REQUIREMENT`（管理者且项目任务 CANCELED 且仍为必需项）、`ADD_TASK`（项目管理者且项目未结项）、`CLOSE_PROJECT`（项目管理者且 `canClose=true`）。页面仍应以接口返回的 `canApplyClaim`、`canDecide`、`canClose` 为准。
+- **逾期区分**：`currentOverdue=true` 表示**当前仍未完成且已超过截止时间**（不含 DONE/CANCELED）；`overdueDone=true` 表示**完成时间晚于原截止时间**（审核通过时写入 `completedAt` 后据实计算）。两个标志互斥，延期只改 `dueAt`，不抹去审计记录。
+- **零分母**：项目进度 `progress.rate` 与统计面板 `completionRate` 在有效子任务数为 0 时为 `null`，页面显示“—”，不要显示 `NaN`、`Infinity` 或 `0%`。
+
+### 8.4 任务统计口径
+
+`GET /api/tasks/statistics` 仅 `TEACHER` 或部门负责人可访问；普通成员返回 `403`。
+
+| 参数 | 约定 |
+| :--- | :--- |
+| `department` | 教师必填，支持 `IcePhone`、`WeRun`、`合作项目`；部门负责人可省略（默认本部门），若传入其他部门则 `403` |
+| `taskFilter` | `ALL`（默认，子任务+独立任务）、`STANDALONE`（仅独立任务）、`PROJECT`（仅所选项目）。 |
+| `projectId` | `taskFilter=PROJECT` 时必填，且项目必须属于当前 `department`；其他模式忽略 |
+| `from` / `to` | 截止时间范围，半开区间 `[from, to)`；支持 `yyyy-MM-dd` 或 `yyyy-MM-ddTHH:mm`。省略时 `from=本月1日 00:00:00`、`to=下月1日 00:00:00`。**纯日期均解析为当天 00:00:00，所以按自然日包含结束日时 `to` 要传结束日的次日**；`from >= to` 返回 `400` |
+
+统计以任务的 **`dueAt` 归属统计范围**，按当前部门 `scope` 过滤；并按下述规则计数：
+
+1. **有效子任务数 `validCount` = 范围内部、非 `CANCELED` 的事项总数**（包含独立任务及项目子任务，视 `taskFilter` 而定）。`unassignedCount` 是其中 `UNASSIGNED` 的数量，已包含在 `validCount` 内，不是额外一类。
+2. `todoCount` = `TODO`；`inProgressCount` = `IN_PROGRESS` + `RETURNED`；`reviewCount` = `REVIEW`；`doneCount` = `DONE`。
+3. **完成率 `completionRate` = `doneCount ÷ validCount`**，小数范围 0~1（前端格式化为百分比）；`validCount=0` 时返回 `null`。
+4. **取消项排除**：`CANCELED` 只计入 `canceledCount`，不计入 `validCount`、各状态数、逾期数或完成率。`canceledCount` 是范围内取消项数量，不参与分母。
+5. `currentOverdueCount` = 有效子任务中 `currentOverdue=true` 的个数；`overdueDoneCount` = 有效子任务中 `overdueDone=true` 的个数。两者口径不同，可同时存在；`DONE` 不进入当前逾期。
+6. `items[]` 是范围内部、非取消任务的 `TaskSummaryView` 明细，排序为当前逾期优先，其次 `dueAt` 升序、创建时间升序。即使 `items` 为空，也必须依据 `validCount` 决定零分母显示。
+7. 返回的 `StatisticsView` 同时回显 `department, taskFilter, projectId, projectTitle, from, to, generatedAt`，便于在页面上标明当前统计口径。
+
+### 8.5 联调示例
+
+创建 WeRun 项目（教师或 WeRun 负责人）：
+
+```http
+POST /api/tasks/projects
+Authorization: Bearer <TOKEN>
+Content-Type: application/json
+
+{
+  "title": "春季招新宣传",
+  "goal": "完成线上线下宣传物料并覆盖目标新生群",
+  "deliverable": "海报源文件、推文预览与渠道投放记录",
+  "dueAt": "2026-12-31T18:00",
+  "scope": "WeRun",
+  "participantIds": ["u_student_1", "u_student_2"],
+  "requestId": "project-2026-spring-recruit"
+}
+```
+
+新增开放认领子任务（成功后返回 `TaskDetailView`，记下 `id` 与 `version`）：
+
+```json
+{
+  "title": "设计招新海报",
+  "goal": "产出主视觉与两版尺寸",
+  "deliverable": "可编辑源文件与 PNG",
+  "dueAt": "2026-12-24T18:00",
+  "assignmentMode": "CLAIM",
+  "requiredForClose": true
+}
+```
+
+执行人提交成果（把版本号替换为最近一次详情值）：
+
+```json
+{
+  "summary": "已完成主视觉与两种尺寸导出，源文件链接如下。",
+  "link": "https://example.invalid/share/poster-demo",
+  "expectedVersion": 1
+}
+```
+
+管理者审核通过或退回：
+
+```json
+{ "decision": "RETURN", "comment": "请补充横版投屏尺寸后重新提交。", "expectedVersion": 2 }
+```
+
+按自然日查看 WeRun 全部项目在本月的统计（`to` 为下月第一天）：
+
+```http
+GET /api/tasks/statistics?department=WeRun&taskFilter=ALL&from=2026-12-01&to=2027-01-01
+Authorization: Bearer <TOKEN>
+```
+
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": {
+    "department": "WeRun",
+    "taskFilter": "ALL",
+    "validCount": 8,
+    "canceledCount": 1,
+    "doneCount": 5,
+    "currentOverdueCount": 1,
+    "overdueDoneCount": 2,
+    "completionRate": 0.625,
+    "items": []
+  }
+}
+```
+
+> 所有实体 ID 均为服务端返回的字符串，客户端不要自行构造；演示姓名、链接与日期仅用于示例。
+
+---
+
+## 九、 常用调试脚本与用例
 
 ### 8.1 cURL 快速登录与获取资料
 ```bash

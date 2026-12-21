@@ -11,6 +11,7 @@ import 'package:icephone_mobile/data/mock/mock_meeting_repository.dart';
 import 'package:icephone_mobile/data/mock/mock_member_repository.dart';
 import 'package:icephone_mobile/data/mock/mock_notification_repository.dart';
 import 'package:icephone_mobile/data/mock/mock_stats_repository.dart';
+import 'package:icephone_mobile/data/mock/mock_task_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_auth_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_chat_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_feed_repository.dart';
@@ -18,6 +19,7 @@ import 'package:icephone_mobile/data/repositories/http/http_meeting_repository.d
 import 'package:icephone_mobile/data/repositories/http/http_member_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_notification_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_stats_repository.dart';
+import 'package:icephone_mobile/data/repositories/http/http_task_repository.dart';
 import 'package:icephone_mobile/data/repositories/auth_repository.dart';
 import 'package:icephone_mobile/data/repositories/chat_repository.dart';
 import 'package:icephone_mobile/data/repositories/feed_repository.dart';
@@ -25,6 +27,7 @@ import 'package:icephone_mobile/data/repositories/member_repository.dart';
 import 'package:icephone_mobile/data/repositories/meeting_repository.dart';
 import 'package:icephone_mobile/data/repositories/notification_repository.dart';
 import 'package:icephone_mobile/data/repositories/stats_repository.dart';
+import 'package:icephone_mobile/data/repositories/task_repository.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/chat_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/feed_viewmodel.dart';
@@ -56,6 +59,7 @@ class IcePhoneApp extends StatelessWidget {
   final IFeedRepository? feedRepository;
   final IStatsRepository? statsRepository;
   final IMemberRepository? memberRepository;
+  final ITaskRepository? taskRepository;
   final IMeetingRepository? meetingRepository;
   final INotificationRepository? notificationRepository;
   final bool isMock;
@@ -68,6 +72,7 @@ class IcePhoneApp extends StatelessWidget {
     this.feedRepository,
     this.statsRepository,
     this.memberRepository,
+    this.taskRepository,
     this.meetingRepository,
     this.notificationRepository,
     this.isMock = false,
@@ -88,8 +93,12 @@ class IcePhoneApp extends StatelessWidget {
     final effectiveStatsRepo =
         statsRepository ??
         (isMock ? MockStatsRepository() : HttpStatsRepository());
-    final effectiveMemberRepo = memberRepository ??
+    final effectiveMemberRepo =
+        memberRepository ??
         (isMock ? MockMemberRepository() : HttpMemberRepository());
+    final effectiveTaskRepo =
+        taskRepository ??
+        (isMock ? MockTaskRepository() : HttpTaskRepository());
     final effectiveMeetingRepo = meetingRepository ??
         (isMock ? MockMeetingRepository() : HttpMeetingRepository());
     final effectiveNotificationRepo = notificationRepository ??
@@ -98,6 +107,7 @@ class IcePhoneApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         Provider<IMemberRepository>.value(value: effectiveMemberRepo),
+        Provider<ITaskRepository>.value(value: effectiveTaskRepo),
         Provider<IMeetingRepository>.value(value: effectiveMeetingRepo),
         ChangeNotifierProvider(
           create: (_) =>

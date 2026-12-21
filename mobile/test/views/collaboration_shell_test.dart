@@ -5,7 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icephone_mobile/core/theme/app_theme.dart';
 import 'package:icephone_mobile/data/mock/mock_auth_repository.dart';
 import 'package:icephone_mobile/data/mock/mock_data.dart';
+import 'package:icephone_mobile/data/mock/mock_task_repository.dart';
 import 'package:icephone_mobile/data/models/user_model.dart';
+import 'package:icephone_mobile/data/repositories/task_repository.dart';
 import 'package:icephone_mobile/main.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/views/collaboration/collaboration_shell.dart';
@@ -21,12 +23,26 @@ void main() {
     (tester) async {
       _setViewport(tester, const Size(320, 430));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.darkTheme,
-          home: const Scaffold(
-            body: MediaQuery(
-              data: MediaQueryData(textScaler: TextScaler.linear(1.4)),
-              child: CollaborationShell(),
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthViewModel>(
+              create: (_) => AuthViewModel(
+                authRepository: MockAuthRepository(
+                  initialUser: MockData.users.first,
+                ),
+              ),
+            ),
+            Provider<ITaskRepository>.value(
+              value: MockTaskRepository(viewerId: 'u_student_1'),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const Scaffold(
+              body: MediaQuery(
+                data: MediaQueryData(textScaler: TextScaler.linear(1.4)),
+                child: CollaborationShell(),
+              ),
             ),
           ),
         ),
@@ -38,7 +54,7 @@ void main() {
 
       await tester.tap(find.text('任务'));
       await tester.pumpAndSettle();
-      expect(find.text('任务功能准备中'), findsOneWidget);
+      expect(find.text('任务工作台'), findsOneWidget);
 
       await tester.drag(find.byType(TabBarView), const Offset(-250, 0));
       await tester.pumpAndSettle();
