@@ -1,6 +1,5 @@
 'use strict';
 const NOW = '2026-12-18T14:00';
-const DEPT = '研发部'; // Existing meeting scenario label.
 const DEPARTMENTS = ['IcePhone', 'WeRun'];
 const COLLAB_SCOPE = '合作项目';
 const PROJECT_SCOPES = [...DEPARTMENTS, COLLAB_SCOPE];
@@ -11,6 +10,7 @@ const ROLES = { member: '普通成员', lead: '部门负责人', teacher: '管�
 const MEMBER_IDS = ['member','xu','song'];
 const DEMO_ROLES = {...ROLES, xu:'普通成员', song:'普通成员', yu:'普通成员', yi:'普通成员', moon:'普通成员', wang:ROLES.teacher};
 const isTeacher = (role) => DEMO_ROLES[role] === ROLES.teacher;
+const canUseTimetable = (role) => Object.hasOwn(DEMO_ROLES,role) && !isTeacher(role);
 const TASK_STATES = { unassigned: ['待分派','gray'], todo: ['待执行','gray'], doing: ['进行中','blue'], review: ['待审核','blue'], returned: ['已退回','amber'], done: ['已完成','teal'], canceled: ['已取消','gray'] };
 const ATTEND = { absent: ['未签到','gray'], normal: ['已签到','teal'], pending: ['补签待审','amber'], makeup: ['已补签','teal'], rejected: ['补签退回','amber'], leave: ['已请假','gray'] };
 const dueSoon = '2026-12-20T14:00';
@@ -22,8 +22,8 @@ const roster = (rows) => Object.fromEntries(rows.map(([id, response, signed=fals
 const outputNeed = { '组会':'周报', '内部集会':'', '交流预约':'交流成果' };
 const event = (actor, label, detail='', time=NOW) => ({actor,label,detail,time});
 function seed(){
-  const common={ project:'p1', dept:TASK_DEPT, owner:'member', required:true, state:'todo', result:null, doneAt:null };
-  return { seq:10, role:'member', memberDepts:{...DEMO_DEPTS}, nav:'work', module:'todo', route:null, todoTab:'current', order:'soon', stats:'tasks', statsFilter:{dept:TASK_DEPT,project:'all',period:'month'}, metric:'all', noticesRead:[], history:[], systemAlerts:[],
+  const common={ project:'p1', dept:TASK_DEPT,  owner:'member', required:true, state:'todo', result:null, doneAt:null };
+  return { seq:10, timetable:Timetable.seed(), availability:{scope:'all',year:Timetable.defaultYear,week:Timetable.defaultWeek}, role:'member', memberDepts:{...DEMO_DEPTS}, nav:'work', module:'todo', route:null, todoTab:'current', order:'soon', stats:'tasks', statsFilter:{dept:TASK_DEPT,project:'all',meetingDept:'all',period:'month'}, metric:'all', noticesRead:[], history:[], systemAlerts:[],
     projects:[
       {id:'p1',members:['member','xu','song'],name:'冬季实验台联调',dept:TASK_DEPT, goal:'完成移动端与实验台的联调验收，方便下一批成员复现环境。', deliverable:'联调记录、可复现步骤和验收清单。',due:date(24),closed:false,logs:[event('lead','发起项目','需要负责人验收后结项。',date(15,'10:00'))]},
       {id:'p2',members:['member','song'],name:'实验室设备台账',dept:TASK_DEPT,goal:'核对公共实验设备与使用记录。',deliverable:'设备清单及缺项说明。',due:date(25),closed:false,logs:[event('lead','发起项目','',date(12,'10:00'))]},
@@ -43,10 +43,11 @@ function seed(){
       {...common,id:'t6',name:'整理备用线缆清单',project:'p2',state:'canceled',required:true,goal:'记录备用线缆型号。',deliverable:'线缆清单',due:date(23),logs:[event('lead','取消子任务','并入设备台账。',date(17,'09:00'))]}
     ],
     meetings:[
-      {id:'m1',name:'研发部第 12 次组会',dept:DEPT,type:'组会',start:date(21,'16:00'),end:date(21,'17:00'),venue:'实验楼 B402',agenda:'各成员同步联调进度，确认本周阻塞和会后行动项。',attendees:roster([['member','invited'],['xu','accepted'],['song','invited']]),canceled:false,revision:0,output:null,logs:[event('lead','发出会议邀请','3 位受邀成员',date(17,'15:00'))]},
-      {id:'m2',name:'移动端接口对齐会',dept:DEPT,type:'内部集会',start:date(18,'13:55'),end:date(18,'14:30'),venue:'实验楼 B402',agenda:'对齐 App 列表、详情与待办联动的接口字段。',attendees:roster([['member','accepted'],['xu','accepted',true],['song','accepted',true]]),canceled:false,revision:0,output:null,logs:[event('lead','发出会议邀请','3 位受邀成员',date(16,'09:00'))]},
-      {id:'m3',name:'实验台校准交流',dept:DEPT,type:'交流预约',start:date(17,'15:00'),end:date(17,'16:00'),venue:'实验楼 A207',agenda:'对比新版校准流程，明确下一次验证方案。',attendees:roster([['member','accepted'],['xu','accepted',true],['song','leave']]),canceled:false,revision:0,output:null,logs:[event('lead','发出会议邀请','3 位受邀成员',date(15,'12:00'))]},
-      {id:'m4',name:'研发部第 11 次组会',dept:DEPT,type:'组会',start:date(11,'15:00'),end:date(11,'16:00'),venue:'实验楼 B402',agenda:'实验环境搭建与联调准备。',attendees:roster([['member','accepted',true],['xu','accepted',true],['song','accepted',true]]),canceled:false,revision:0,output:{content:'环境搭建完成，已核对依赖与账号访问。',minutes:'下周集中联调。',action:'齐备设备台账。',time:date(11,'17:00')},logs:[event('lead','提交并归档周报','',date(11,'17:00'))]}
+      {id:'m1',name:'WeRun 第 12 次组会',dept:TASK_DEPT,type:'组会',start:date(21,'16:00'),end:date(21,'17:00'),venue:'实验楼 B402',agenda:'各成员同步联调进度，确认本周阻塞和会后行动项。',attendees:roster([['member','invited'],['xu','accepted'],['song','invited']]),canceled:false,revision:0,output:null,logs:[event('lead','发出会议邀请','3 位受邀成员',date(17,'15:00'))]},
+      {id:'m2',name:'移动端接口对齐会',dept:TASK_DEPT,type:'内部集会',start:date(18,'13:55'),end:date(18,'14:30'),venue:'实验楼 B402',agenda:'对齐 App 列表、详情与待办联动的接口字段。',attendees:roster([['member','accepted'],['xu','accepted',true],['song','accepted',true]]),canceled:false,revision:0,output:null,logs:[event('lead','发出会议邀请','3 位受邀成员',date(16,'09:00'))]},
+      {id:'m3',name:'实验台校准交流',dept:TASK_DEPT,type:'交流预约',start:date(17,'15:00'),end:date(17,'16:00'),venue:'实验楼 A207',agenda:'对比新版校准流程，明确下一次验证方案。',attendees:roster([['member','accepted'],['xu','accepted',true],['song','leave']]),canceled:false,revision:0,output:null,logs:[event('lead','发出会议邀请','3 位受邀成员',date(15,'12:00'))]},
+      {id:'m4',name:'WeRun 第 11 次组会',dept:TASK_DEPT,type:'组会',start:date(11,'15:00'),end:date(11,'16:00'),venue:'实验楼 B402',agenda:'实验环境搭建与联调准备。',attendees:roster([['member','accepted',true],['xu','accepted',true],['song','accepted',true]]),canceled:false,revision:0,output:{content:'环境搭建完成，已核对依赖与账号访问。',minutes:'下周集中联调。',action:'齐备设备台账。',time:date(11,'17:00')},logs:[event('lead','提交并归档周报','',date(11,'17:00'))]},
+      {id:'m5',name:'IcePhone 真机测试复盘',dept:'IcePhone',type:'内部集会',start:date(16,'15:00'),end:date(16,'16:00'),venue:'实验楼 A207',agenda:'回顾真机验证结果，确认后续兼容性检查。',attendees:roster([['yu','accepted',true],['yi','accepted',true]]),canceled:false,revision:0,output:null,logs:[event('teacher','发出会议邀请','2 位受邀成员',date(15,'15:00'))]}
     ],
     notices:[{id:'n1',role:'all',route:null,title:'实验室门禁维护通知',detail:'12 月 19 日 09:00–11:00 维护，请提前安排进出。此消息仅供知悉。',time:date(17,'10:00')}]
   };
@@ -55,8 +56,13 @@ let state = seed();
 const project = (id) => state.projects.find(p=>p.id===id);
 const task = (id) => state.tasks.find(t=>t.id===id);
 const meeting = (id) => state.meetings.find(m=>m.id===id);
-const canManage = (dept) => state.role==='lead' && dept===DEPT;
 const deptOf = (role) => state.memberDepts[role];
+const meetingDepartments = (role=state.role) => isTeacher(role)?DEPARTMENTS:role==='lead'&&DEPARTMENTS.includes(deptOf(role))?[deptOf(role)]:[];
+const canManageMeeting = (dept,role=state.role) => meetingDepartments(role).includes(dept);
+const canManageMeetings = (role=state.role) => meetingDepartments(role).length>0;
+const meetingInviteIds = (role=state.role) => canManageMeetings(role)
+  ? Object.keys(PEOPLE).filter(id=>id!==role&&!isTeacher(id)&&DEPARTMENTS.includes(deptOf(id))&&(isTeacher(role)||deptOf(id)===deptOf(role)))
+  : [];
 const personLabel = (id) => `${nameOf(id)} · ${deptOf(id) || '管理员／教师'}`;
 const canCreateWork = (role=state.role) => role==='lead' || isTeacher(role);
 const canManageWork = (scope,role=state.role) => isTeacher(role) || (role==='lead' && scope===deptOf(role));
@@ -73,7 +79,7 @@ const taskScope = (t) => taskProject(t)?.name || '独立任务';
 const taskLocked = (t) => !!taskProject(t)?.closed;
 const projectTasks = (id) => state.tasks.filter(t=>t.project===id);
 const canProject = (p) => !!p && (canManageWork(p.dept) || inProject(p) || deptOf(state.role)===p.dept);
-const canMeeting = (m) => !!m && (canManage(m.dept) || Object.hasOwn(m.attendees,state.role));
+const canMeeting = (m) => !!m && (canManageMeeting(m.dept) || Object.hasOwn(m.attendees,state.role));
 const activeTask = (t) => !['done','canceled'].includes(t.state);
 const overdue = (t) => activeTask(t) && t.due<NOW;
 const lateDone = (t) => t.state==='done' && t.doneAt>t.due;
@@ -106,7 +112,7 @@ function todos(role=state.role){
       if(a.response==='invited')add('meeting',m.id,m.name,m.revision?'改期待确认':'待回应',m.start,from,'calendar','blue','');
       else if(a.response==='accepted' && !a.signed && m.start<=NOW) add('meeting',m.id,m.name,'可签到',m.end,from,'checkCircle','teal','签到窗口关闭时间');
     }
-    if(role==='lead' && m.dept===DEPT){
+    if(canManageMeeting(m.dept,role)){
       const pending=Object.entries(m.attendees).filter(([,v])=>v.makeup?.state==='pending');
       if(pending.length) add('meeting',m.id,m.name,'补签待审',pending[0][1].makeup.requested,from,'checkCircle','amber',`${pending.length} 人待审批`);
       if(m.end<=NOW && !m.output && outputNeed[m.type])add('meeting',m.id,m.name,`待提交${outputLabel(m)}`,m.end,from,'file','blue','');
