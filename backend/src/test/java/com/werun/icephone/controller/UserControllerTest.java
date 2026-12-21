@@ -102,7 +102,8 @@ class UserControllerTest {
     @Test
     @DisplayName("旧学生账号通过新版修改部门时清除历史技术方向")
     void testChangeDepartmentWithoutLegacySubDepartment() throws Exception {
-        String bearer = "Bearer " + obtainToken("13800000001", "123456");
+        // 用普通学生苏晓月（李云泽已是部门负责人，不允许自行改部门）
+        String bearer = "Bearer " + obtainToken("13800000002", "123456");
 
         mockMvc.perform(put("/api/user/profile").header("Authorization", bearer)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -126,7 +127,7 @@ class UserControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data").isArray())
-                .andExpect(jsonPath("$.data.length()").value(6));
+                .andExpect(jsonPath("$.data.length()").value(7));
     }
 
     @Test

@@ -30,7 +30,7 @@ class StatsServiceTest {
         // u_teacher_1 为周明辉老师
         List<StudentMonthlyStatDTO> stats = statsService.getMonthlyStats("2026-10", "全部部门", "u_teacher_1");
         assertNotNull(stats);
-        assertEquals(4, stats.size(), "初始种子数据中共有 4 位学生");
+        assertEquals(5, stats.size(), "初始种子数据中共有 5 位学生");
 
         // 验证发帖量排序：第 1 名发帖数 >= 第 2 名
         for (int i = 0; i < stats.size() - 1; i++) {
@@ -53,7 +53,7 @@ class StatsServiceTest {
     @Test
     @DisplayName("一级部门筛选覆盖全部成员，旧过滤值仅匹配原有方向")
     void testDepartmentFilter() {
-        assertEquals(2, statsService.getMonthlyStats("2026-10", "WeRun", "u_teacher_1").size());
+        assertEquals(3, statsService.getMonthlyStats("2026-10", "WeRun", "u_teacher_1").size());
         assertEquals(2, statsService.getMonthlyStats("2026-10", "IcePhone", "u_teacher_1").size());
         List<StudentMonthlyStatDTO> weRunFrontend = statsService.getMonthlyStats("2026-10", "WeRun · 前端", "u_teacher_1");
         assertNotNull(weRunFrontend);
@@ -75,7 +75,7 @@ class StatsServiceTest {
         assertTrue(overview.getTotalPosts() >= 4);
         assertTrue(overview.getTotalLikes() >= 67);
         assertTrue(overview.getActiveStudentCount() >= 4);
-        assertEquals(4, overview.getTotalStudentCount());
+        assertEquals(5, overview.getTotalStudentCount());
         assertNotNull(overview.getTopPoster());
     }
 
