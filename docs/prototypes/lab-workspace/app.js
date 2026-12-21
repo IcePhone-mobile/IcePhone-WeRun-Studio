@@ -30,6 +30,7 @@ function actorButton(role){return `<button class="role-btn" data-act="rolePicker
 function visibleNotices(){return state.notices.filter(n=>(n.role===state.role||n.role==='all'));}
 function render(keep=false){
   if(!isNavVisible(state.nav))jumpModule('todo');
+  if((state.route?.type==='timetable'&&!canUseTimetable(state.role))||(state.route?.type==='availability'&&!availabilityScopes().length))state.route=null;
   const previousScroll = screen.scrollTop;
   const focusKey = keep ? document.activeElement?.dataset?.focus : null;
   const detail=state.route?.type, native=uiOn(), hiddenNav=uiAuth()||uiDetail();
@@ -41,9 +42,9 @@ function render(keep=false){
   header.hidden=false;
   if(native){header.innerHTML=uiHeader();header.hidden=!header.innerHTML;}
   else{
-    const title={task:'任务详情',project:'项目详情',meeting:'会议详情',notices:'知悉消息',system:'手机系统通知'}[detail]||(state.nav==='reviewStats'?'协作统计评审':'协作');
+    const title={availability:'待办',timetable:'待办',task:'任务详情',project:'项目详情',meeting:'会议详情',notices:'知悉消息',system:'手机系统通知'}[detail]||(state.nav==='reviewStats'?'协作统计评审':'协作');
     const unseen=visibleNotices().some(n=>!state.noticesRead.includes(`${state.role}:${n.id}`));
-    header.innerHTML=`<div class="title-row ${detail?'is-detail':''}"><div class="title-text">${detail?`<button class="icon-btn" data-act="back" aria-label="返回">${I('back')}</button>`:''}<h2>${title}</h2></div><div class="head-actions">${!detail&&state.nav==='work'?`<button class="icon-btn" data-act="notices" aria-label="知悉消息${unseen?'（有新消息）':''}">${I('bell')}${unseen?'<span class="notice-dot"></span>':''}</button>`:''}${!detail&&state.nav==='work'?systemEntry():''}${actorButton(state.role)}</div></div>${!detail&&state.nav==='work'?seg(modules,'module',state.module,'协作模块'):''}${!detail&&state.nav==='reviewStats'?seg([['tasks','任务','clipboard'],...(canManage(DEPT)?[['meetings','会议','calendar']]:[])],'stats',state.stats,'协作统计模块'):''}`;
+    header.innerHTML=`<div class="title-row ${detail?'is-detail':''}"><div class="title-text">${detail?`<button class="icon-btn" data-act="back" aria-label="返回">${I('back')}</button>`:''}<h2>${title}</h2></div><div class="head-actions">${!detail&&state.nav==='work'?`<button class="icon-btn" data-act="notices" aria-label="知悉消息${unseen?'（有新消息）':''}">${I('bell')}${unseen?'<span class="notice-dot"></span>':''}</button>`:''}${!detail&&state.nav==='work'?systemEntry():''}${actorButton(state.role)}</div></div>${!detail&&state.nav==='work'?seg(modules,'module',state.module,'协作模块'):''}${!detail&&state.nav==='reviewStats'?seg([['tasks','任务','clipboard'],...(canManageMeetings()?[['meetings','会议','calendar']]:[])],'stats',state.stats,'协作统计模块'):''}`;
   }
   const pending=todos().length;
   nav.hidden=hiddenNav;
@@ -55,7 +56,7 @@ function render(keep=false){
   }).join('');
   device.classList.toggle('fl-with-nav',native&&!hiddenNav);
   $('#role-options').innerHTML=Object.entries(ROLES).map(([r,n])=>`<button type="button" data-act="role" data-id="${r}" aria-pressed="${state.role===r}">${n}</button>`).join('');
-  const routes={task:()=>taskDetail(task(state.route.id)),project:()=>projectDetail(project(state.route.id)),meeting:()=>meetingDetail(meeting(state.route.id)),notices:renderNotices,system:renderSystemAlerts};
+  const routes={availability:renderAvailability,timetable:renderTimetable,task:()=>taskDetail(task(state.route.id)),project:()=>projectDetail(project(state.route.id)),meeting:()=>meetingDetail(meeting(state.route.id)),notices:renderNotices,system:renderSystemAlerts};
   const work={todo:renderTodo,tasks:renderTasks,meetings:renderMeetings};
   screen.innerHTML=native?uiPage():detail?routes[detail]():state.nav==='work'?work[state.module]():renderStats();
   renderSystemBanner();
@@ -68,9 +69,10 @@ const orbits=`<svg class="hero-art" viewBox="0 0 216 142" preserveAspectRatio="x
 function hero(kicker,title,stats){return `<section class="hero">${orbits}<div class="hero-kicker">${I('layers')}${E(kicker)}</div><h3>${E(title)}</h3><div class="hero-caption">${stats.map(([num,label])=>`<span><b>${E(num)}</b>${E(label)}</span>`).join('<span class="sep" aria-hidden="true"></span>')}</div></section>`;}
 function renderTodo(){
   const list=todos(), hist=state.history.filter(r=>r.assigned===state.role);
+  const tables=(canUseTimetable(state.role)?link('我的课表','timetable'):'')+(availabilityScopes().length?link('成员空闲时间表','availability'):'');
   const selected=state.todoTab==='current'?[...list]:[...hist];
   if(state.order!=='recent' || state.todoTab==='current') selected.sort((a,b)=>(state.order==='soon'?1:-1)*a.due.localeCompare(b.due));
-  return `${hero(`${DEPT} · 12 月 18 日 周五`,'我的待办',[[list.length,'待处理'],[list.filter(r=>r.due.startsWith(NOW.slice(0,10))).length,'今日相关']])}<div class="section-title"><h3>事项清单</h3><small>${E(nameOf(state.role))}的事项</small></div>
+  return `${hero(`${deptOf(state.role)||'全部部门'} · 12 月 18 日 周五`,'我的待办',[[list.length,'待处理'],[list.filter(r=>r.due.startsWith(NOW.slice(0,10))).length,'今日相关']])}${tables?`<div class="tt-entry">${tables}</div>`:''}<div class="section-title"><h3>事项清单</h3><small>${E(nameOf(state.role))}的事项</small></div>
     <div class="tabbar"><div class="chips">${chip(`待处理 ${list.length}`,'todoTab','current',state.todoTab)}${chip(`已处理 ${hist.length}`,'todoTab','done',state.todoTab)}</div><label class="chip sort">${I('filter')}<select aria-label="待办排序" data-focus="todo-order" data-change="order"><option value="soon" ${state.order==='soon'?'selected':''}>${state.todoTab==='current'?'相关时间升序':'处理时间升序'}</option><option value="recent" ${state.order==='recent'?'selected':''}>${state.todoTab==='current'?'相关时间降序':'最近处理优先'}</option></select></label></div>
     <div class="list">${selected.length?selected.map(r=>item({...r,source:`${r.from} · ${nameOf(state.role)}`,meta:`${state.todoTab==='done'?'处理于':['补签待审','认领待审批'].includes(r.tag)?'申请于':r.tag==='待回应'||r.tag==='改期待确认'?'会议开始':'截止'} ${stamp(r.due)}${r.detail?' · '+r.detail:''}`})).join(''):empty(state.todoTab==='current'?'没有待处理事项':'暂无已处理事项','处理结果会随任务与会议更新。')}</div>`;
 }
@@ -121,13 +123,14 @@ function taskDetail(t){
     ${actions?`<div class="actions block">${actions}</div>`:''}${manage&&t.assignmentMode==='claim'?claimReview(t):''}${logs(history)}`;
 }
 function renderMeetings(){
+  const manage=canManageMeetings(), scope=isTeacher(state.role)?'全部部门':deptOf(state.role);
   const visible=state.meetings.filter(canMeeting), live=visible.filter(m=>!m.canceled && m.end>NOW).sort((a,b)=>a.start.localeCompare(b.start)), history=visible.filter(m=>!live.includes(m)).sort((a,b)=>b.start.localeCompare(a.start));
-  const row=(m)=>{const a=m.attendees[state.role];const [mLabel,tone]=meetingPhase(m);const pending=a && a.response==='invited' && !m.canceled && m.end>NOW;return item({title:m.name,source:`${m.type} · ${m.venue}`,meta:`${stamp(m.start)}–${m.end.slice(11,16)}`,tag:pending ? (m.revision?'改期待确认':'待回应') : mLabel,tone,icon:'calendar',type:'meeting',id:m.id});};
-  return `<div class="group-page-head"><div><h3>会议预约</h3><p>${state.role==='lead'?`${DEPT} · 组织与管理`:'我的会议邀请、签到和产出'}</p></div>${state.role==='lead'?act('发起预约','form','meetingNew','primary small','plus'):''}</div>${sec('进行中与即将开始',`${live.length} 场`)}<div class="list">${live.length?live.map(row).join(''):empty('暂无即将开始的会议','','calendar')}</div>${sec('历史与取消',`${history.length} 场`)}<div class="list">${history.length?history.map(row).join(''):empty('暂无历史会议','','calendar')}</div>`;
+  const row=(m)=>{const a=m.attendees[state.role];const [mLabel,tone]=meetingPhase(m);const pending=a && a.response==='invited' && !m.canceled && m.end>NOW;return item({title:m.name,source:`${m.dept} · ${m.type} · ${m.venue}`,meta:`${stamp(m.start)}–${m.end.slice(11,16)}`,tag:pending ? (m.revision?'改期待确认':'待回应') : mLabel,tone,icon:'calendar',type:'meeting',id:m.id});};
+  return `<div class="group-page-head"><div><h3>会议预约</h3><p>${manage?`${E(scope)} · 组织与管理`:'我的会议邀请、签到和产出'}</p></div>${manage?act('发起预约','form','meetingNew','primary small','plus'):''}</div>${manage?link('会议统计','reviewStats','meetings'):''}${sec('进行中与即将开始',`${live.length} 场`)}<div class="list">${live.length?live.map(row).join(''):empty('暂无即将开始的会议','','calendar')}</div>${sec('历史与取消',`${history.length} 场`)}<div class="list">${history.length?history.map(row).join(''):empty('暂无历史会议','','calendar')}</div>`;
 }
 function meetingDetail(m){
-  if(!canMeeting(m))return empty('无权查看该会议','只向受邀成员及授权负责人开放。','info');
-  const [phase,tone]=meetingPhase(m), a=m.attendees[state.role], running=phase==='签到开放', ended=phase==='已结束', manage=canManage(m.dept);
+  if(!canMeeting(m))return empty('无权查看该会议','只向受邀成员及授权管理者开放。','info');
+  const [phase,tone]=meetingPhase(m), a=m.attendees[state.role], running=phase==='签到开放', ended=phase==='已结束', manage=canManageMeeting(m.dept);
   const total=rolledUp(m), att=a&&attendance(a), need=outputLabel(m);
   let actions='', admin='';
   if(a&&!m.canceled){
@@ -175,13 +178,18 @@ function renderSystemAlerts(){
 }
 function inPeriod(s){const d=s.slice(0,10);return state.statsFilter.period==='week'?d>='2026-12-14'&&d<='2026-12-20':state.statsFilter.period==='month'?d.startsWith('2026-12'):d.startsWith('2026-11');}
 function scopedTasks(){return state.tasks.filter(t=>canManageWork(t.dept)&&t.dept===state.statsFilter.dept&&(state.statsFilter.project==='all'||(state.statsFilter.project==='standalone'?!t.project:t.project===state.statsFilter.project))&&t.state!=='canceled'&&inPeriod(t.due));}
-function scopedMeetings(){return state.meetings.filter(m=>canManage(m.dept)&&!m.canceled&&inPeriod(m.start));}
+function scopedMeetings(){
+  const scope=isTeacher(state.role)?state.statsFilter.meetingDept:deptOf(state.role);
+  return state.meetings.filter(m=>canManageMeeting(m.dept)&&(scope==='all'||m.dept===scope)&&!m.canceled&&inPeriod(m.start));
+}
 function metric(key,title,value){return `<button class="metric" type="button" data-act="metric" data-id="${key}" aria-pressed="${state.metric===key}"><strong>${E(value)}</strong><small>${E(title)}</small></button>`;}
 const select=(opts,selected)=>opts.map(([v,l])=>`<option value="${E(v)}" ${v===selected?'selected':''}>${E(l)}</option>`).join('');
 function statField(label,key,opts){return `<label>${E(label)}<select data-change="statFilter" data-id="${key}" data-focus="stat-${key}">${select(opts,state.statsFilter[key])}</select></label>`;}
 function renderStats(){
   const isTask=state.stats==='tasks';
-  const fields=`<div class="stats-fields">${(isTask?statField('归属','dept',(isTeacher(state.role)?PROJECT_SCOPES:[deptOf(state.role)]).map(x=>[x,x])):`<label>部门<select disabled>${select([[DEPT,DEPT]],DEPT)}</select></label>`)}${statField('时间','period',[['month','2026 年 12 月'],['week','12 月 14 日 – 20 日'],['previous','2026 年 11 月']])}${isTask?statField('项目','project',[['all','全部任务'],['standalone','仅独立任务'],...state.projects.filter(p=>canManageWork(p.dept)&&p.dept===state.statsFilter.dept).map(p=>[p.id,p.name])]):''}</div>`;
+  if(isTask?!canCreateWork():!canManageMeetings())return empty('无权查看统计','','info');
+  const meetingFilter=isTeacher(state.role)?statField('部门','meetingDept',[['all','全部部门'],...DEPARTMENTS.map(x=>[x,x])]):`<label>部门<select disabled>${select([[deptOf(state.role),deptOf(state.role)]],deptOf(state.role))}</select></label>`;
+  const fields=`<div class="stats-fields">${(isTask?statField('归属','dept',(isTeacher(state.role)?PROJECT_SCOPES:[deptOf(state.role)]).map(x=>[x,x])):meetingFilter)}${statField('时间','period',[['month','2026 年 12 月'],['week','12 月 14 日 – 20 日'],['previous','2026 年 11 月']])}${isTask?statField('项目','project',[['all','全部任务'],['standalone','仅独立任务'],...state.projects.filter(p=>canManageWork(p.dept)&&p.dept===state.statsFilter.dept).map(p=>[p.id,p.name])]):''}</div>`;
   if(isTask){
     const list=scopedTasks(); const by={all:()=>true,unassigned:t=>t.state==='unassigned',todo:t=>t.state==='todo',doing:t=>['doing','returned'].includes(t.state),review:t=>t.state==='review',done:t=>t.state==='done',overdue,lateDone};
     const labels={all:'完成率（全部有效）',unassigned:'待分派',todo:'待执行',doing:'进行中（含退回）',review:'待审核',done:'已完成',overdue:'当前逾期',lateDone:'逾期完成'};
@@ -193,28 +201,28 @@ function renderStats(){
   const sets={all:list,attendance:ended,expected:ended,normal:ended.filter(m=>rolledUp(m).normal>0),makeup:ended.filter(m=>rolledUp(m).makeup>0),output:required};
   const qs={all:['会议场次',list.length],attendance:['出席率 · 含补签',pct(totals.normal+totals.makeup,totals.expected)],expected:['应到人次',totals.expected],normal:['正常签到人次',totals.normal],makeup:['补签通过人次',totals.makeup],output:['必需产出已归档 / 应交',`${required.filter(m=>m.output).length}/${required.length}`]};
   const subset=sets[state.metric]||list;
-  return `${fields}<p class="hint">按会议开始日期统计 · 更新 ${stamp(NOW,true)}</p><div class="stats-metrics block">${Object.entries(qs).map(([k,[l,v]])=>metric(k,l,v)).join('')}</div><details class="explain"><summary>出席率与产出口径</summary><p>出席率＝（正常签到＋批准补签）÷ 应到人次。会议场次可含未结束会议；出席与产出仅统计已结束的非取消会议。会前登记请假不计入应到，未响应的受邀成员仍计入；会后冻结名单，不覆盖原签到。必需产出由会议类型决定。</p></details><section class="panel"><div class="panel-top"><h3>已归档产出 · ${withOutput.length} 份</h3>${withOutput.length?act('演示导出','export','','outline small','download'):''}</div><p class="panel-note">按当前部门、时间汇总，点击下方会议查看产出。实际导出权限由后台单独校验。</p></section>${sec(state.metric==='all'?'会议明细':(qs[state.metric]?.[0]||'会议')+' · 明细',`${subset.length} 场`)}<div class="list">${subset.length?subset.map(m=>item({title:m.name,source:`${m.type} · ${stamp(m.start)}`,meta:m.output?'产出已归档':outputNeed[m.type]?'需要会后产出':'产出可选',tag:meetingPhase(m)[0],tone:meetingPhase(m)[1],icon:'calendar',type:'meeting',id:m.id})).join(''):empty('当前筛选无会议','可切换时间或统计项。')}</div>`;
+  return `${fields}<p class="hint">按会议开始日期统计 · 更新 ${stamp(NOW,true)}</p><div class="stats-metrics block">${Object.entries(qs).map(([k,[l,v]])=>metric(k,l,v)).join('')}</div><details class="explain"><summary>出席率与产出口径</summary><p>出席率＝（正常签到＋批准补签）÷ 应到人次。会议场次可含未结束会议；出席与产出仅统计已结束的非取消会议。会前登记请假不计入应到，未响应的受邀成员仍计入；会后冻结名单，不覆盖原签到。必需产出由会议类型决定。</p></details><section class="panel"><div class="panel-top"><h3>已归档产出 · ${withOutput.length} 份</h3>${withOutput.length?act('演示导出','export','','outline small','download'):''}</div><p class="panel-note">按所选部门和时间汇总，点击下方会议查看产出。实际导出权限由后台单独校验。</p></section>${sec(state.metric==='all'?'会议明细':(qs[state.metric]?.[0]||'会议')+' · 明细',`${subset.length} 场`)}<div class="list">${subset.length?subset.map(m=>item({title:m.name,source:`${m.dept} · ${m.type} · ${stamp(m.start)}`,meta:m.output?'产出已归档':outputNeed[m.type]?'需要会后产出':'产出可选',tag:meetingPhase(m)[0],tone:meetingPhase(m)[1],icon:'calendar',type:'meeting',id:m.id})).join(''):empty('当前筛选无会议','可切换时间或统计项。')}</div>`;
 }
 function toast(text){clearTimeout(toastTimer);$('#toast').textContent=text;toastTimer=setTimeout(()=>$('#toast').textContent='',2700);}
 function go(type,id){
+  if((type==='timetable'&&!canUseTimetable(state.role))||(type==='availability'&&!availabilityScopes().length))return;
   const previous=state.route, duplicate=previous?.type===type&&previous.id===id;
   if(!duplicate)state.route={type,id,prev:previous?.prev?.type===type&&previous.prev.id===id?previous.prev.prev:previous};
 }
 function showRole(role){
   state.role=role;state.route=null;state.todoTab='current';
-  state.statsFilter.dept=deptOf(role)||TASK_DEPT;state.statsFilter.project='all';state.stats='tasks';
+  state.statsFilter.dept=deptOf(role)||TASK_DEPT;state.statsFilter.project='all';state.statsFilter.meetingDept='all';state.stats='tasks';state.metric='all';
 }
 function jumpModule(id){state.nav='work';state.module=id;state.route=null;}
 function startScene(id){
   const setting={claim:['member','tasks','task','t8'],exceptions:['lead','tasks','project','p2'],task:['member','tasks','task','t1'],meeting:['lead','meetings','meeting','m1'],makeup:['member','meetings','meeting','m3']}[id];
   if(setting){showRole(setting[0]);jumpModule(setting[1]);go(setting[2],setting[3]);}
 }
-const field=(label,key,value='',type='text',req=true,help='')=>`<label class="field">${E(label)}<input name="${key}" type="${type}" ${type==='text'?'maxlength="100"':''} ${req?'required':''} value="${E(value)}">${help?`<span class="field-help">${E(help)}</span>`:''}</label>`;
+const field=(label,key,value='',type='text',req=true,help='',max=100)=>`<label class="field">${E(label)}<input name="${key}" type="${type}" ${type==='text'?`maxlength="${max}"`:''} ${req?'required':''} value="${E(value)}">${help?`<span class="field-help">${E(help)}</span>`:''}</label>`;
 const area=(label,key,value='',req=true)=>`<label class="field">${E(label)}<textarea name="${key}" maxlength="1500" ${req?'required':''}>${E(value)}</textarea></label>`;
 const optField=(label,key,opts,chosen='')=>`<label class="field">${E(label)}<select name="${key}" required>${select(opts,chosen)}</select></label>`;
 const checks=(label,key,opts)=>`<fieldset class="field"><legend>${E(label)}</legend>${opts.map(([id,label,checked])=>`<label class="check"><input type="checkbox" name="${key}" value="${E(id)}" ${checked?'checked':''}>${E(label)}</label>`).join('')}</fieldset>`;
 const requiredCheck=`<label class="field check"><input type="checkbox" name="required" checked>必需子任务（未完成时无法结项）</label>`;
-const peopleOptions = MEMBER_IDS.map(id=>[id,nameOf(id)]);
 const reason=()=>area('原因（必填）','reason');
 const note=(text)=>`<div class="msg">${E(text)}</div>`;
 const fallbackDate=(s)=>s>NOW?s:date(18,'18:00');
@@ -248,7 +256,7 @@ function readOwner(d,ids){
 }
 function modal(title,content,primary,onSubmit,kind='primary'){
   lastTrigger=document.activeElement;
-  sheet.innerHTML=`<form id="dialog-form"><h2 id="modal-title">${E(title)}</h2><div class="forms">${content}<div class="form-error" role="alert"></div></div><div class="form-foot">${act('返回','dismiss')}<button type="submit" class="${kind}">${E(primary)}</button></div></form>`;
+  sheet.innerHTML=`<form id="dialog-form"><h2 id="modal-title">${E(title)}</h2><div class="forms">${content}<div class="form-error" role="alert"></div></div><div class="form-foot">${act('返回','dismiss')}${primary?`<button type="submit" class="${kind}">${E(primary)}</button>`:''}</div></form>`;
   submitForm=onSubmit;sheet.showModal();
 }
 function rolePicker(){
@@ -390,15 +398,22 @@ function taskForm(mode,t,who){
 }
 function meetingForm(mode,m,who){
   if(mode==='meetingNew'){
-    check(canManage(DEPT),'仅负责人可发起预约。');
-    return modal('发起会议预约',field('会议名称','name')+optField('会议类型','type',Object.keys(outputNeed).map(k=>[k,k]),'组会')+field('开始时间','start',date(22,'16:00'),'datetime-local')+field('结束时间','end',date(22,'17:00'),'datetime-local')+field('地点或线上链接','venue')+checks('邀请成员（至少一人）','invite',peopleOptions)+area('议题','agenda'),'发送邀请',d=>{
-      const start=future(d,'start'),end=future(d,'end'),invite=readMembers(d,'invite');check(end>start,'结束时间必须晚于开始时间。');
-      const item={id:`m${++state.seq}`,name:getText(d,'name'),type:getText(d,'type'),dept:DEPT,venue:getText(d,'venue'),agenda:getText(d,'agenda'),start,end,attendees:roster(invite.map(id=>[id,'invited'])),canceled:false,revision:0,logs:[],output:null};
+    check(canManageMeetings(),'仅部门负责人或管理员／教师可发起预约。');
+    const deptField=isTeacher(state.role)?optField('会议归属部门','meetingDept',[['','请选择部门'],...meetingDepartments().map(x=>[x,x])]):note(`会议归属部门：${deptOf(state.role)}`);
+    const inviteOptions=meetingInviteIds().map(id=>[id,personLabel(id)]);
+    return modal('发起会议预约',deptField+field('会议名称','name')+optField('会议类型','type',Object.keys(outputNeed).map(k=>[k,k]),'组会')+field('开始时间','start',date(22,'16:00'),'datetime-local')+field('结束时间','end',date(22,'17:00'),'datetime-local')+field('地点或线上链接','venue')+checks('邀请成员（至少一人）','invite',inviteOptions)+area('议题','agenda'),'发送邀请',d=>{
+      const dept=isTeacher(state.role)?d.get('meetingDept'):deptOf(state.role);
+      check(canManageMeeting(dept),'请选择可管理的会议归属部门。');
+      const start=future(d,'start'),end=future(d,'end'),invite=readMembers(d,'invite',meetingInviteIds()),type=getText(d,'type');
+      check(end>start,'结束时间必须晚于开始时间。');
+      check(Object.hasOwn(outputNeed,type),'请选择有效的会议类型。');
+      const name=getText(d,'name'),venue=getText(d,'venue'),agenda=getText(d,'agenda');
+      const item={id:`m${++state.seq}`,name,type,dept,venue,agenda,start,end,attendees:roster(invite.map(id=>[id,'invited'])),canceled:false,revision:0,logs:[],output:null};
       log(item,'发出会议邀请',`${invite.length} 位受邀成员`);state.meetings.push(item);queueSystem('meeting',item,invite);jumpModule('meetings');go('meeting',item.id);return '会议已预约，受邀成员收到待办及演示系统提醒。';
     });
   }
   check(canMeeting(m)&&!m.canceled,'该会议不可操作。');
-  const a=m.attendees[state.role], manage=canManage(m.dept);
+  const a=m.attendees[state.role], manage=canManageMeeting(m.dept);
   if(mode==='leave'){
     check(a&&m.start>NOW&&a.response!=='leave','签到窗口开放后不能登记请假。');
     return modal('登记请假',note('会前登记请假后，将不计入应到人次。')+reason(),'确认请假',d=>{
@@ -408,10 +423,10 @@ function meetingForm(mode,m,who){
   if(mode==='makeup'){
     check(a&&m.end<=NOW&&['absent','rejected'].includes(attendance(a)),'当前不可申请补签。');
     return modal('申请补签',note('原始签到记录不会改变。审批通过后，会另记为「已补签」。')+reason(),'提交申请',d=>{
-      a.makeup={state:'pending',reason:getText(d,'reason'),requested:NOW,review:''};log(m,'提交补签',`${nameOf(state.role)}：${a.makeup.reason}`);handled('meeting',m,'已申请补签');return '申请已提交，负责人收到审批待办。';
+      a.makeup={state:'pending',reason:getText(d,'reason'),requested:NOW,review:''};log(m,'提交补签',`${nameOf(state.role)}：${a.makeup.reason}`);handled('meeting',m,'已申请补签');return '申请已提交，授权管理者收到审批待办。';
     });
   }
-  check(manage,'仅授权负责人能够管理会议。');
+  check(manage,'仅授权管理者能够管理会议。');
   if(mode==='makeupPass'||mode==='makeupReturn'){
     const rec=m.attendees[who]?.makeup, pass=mode==='makeupPass';check(m.end<=NOW&&rec?.state==='pending','补签申请不在待审状态。');
     return modal(pass?'通过补签申请':'退回补签申请',note(`${nameOf(who)}的原始签到：未签到。`)+(pass?area('审批说明（选填）','reason','',false):reason()),pass?'确认通过':'确认退回',d=>{
@@ -446,19 +461,43 @@ const formGroups={projectNew:'project',standaloneNew:'project',taskNew:'project'
 function showForm(id){const [mode,key,who]=id.split(':');const group=formGroups[mode];if(group==='project')return projectForm(mode,project(key));if(group==='task')return taskForm(mode,task(key),who);if(group==='meeting')return meetingForm(mode,meeting(key),who);}
 function csvSafe(s){const value=String(s??'');return '"'+(/^[\s]*[=+@\-\t\r]/.test(value)?"'"+value:value).replaceAll('"','""')+'"';}
 function exportOutputs(){
-  check(state.nav==='reviewStats'&&state.stats==='meetings'&&canManage(DEPT),'没有演示导出权限。');
+  check(state.nav==='reviewStats'&&state.stats==='meetings'&&canManageMeetings(),'没有演示导出权限。');
   const rows=[['部门','会议','开始时间','产出类型','产出正文','纪要','会后行动','归档时间'],...scopedMeetings().filter(m=>m.end<=NOW&&m.output).map(m=>[m.dept,m.name,stamp(m.start,true),outputLabel(m),m.output.content,m.output.minutes,m.output.action,stamp(m.output.time,true)])];
   check(rows.length>1,'当前筛选没有可导出的产出。');const url=URL.createObjectURL(new Blob(['\ufeff'+rows.map(row=>row.map(csvSafe).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
   const a=document.createElement('a');a.href=url;a.download='WeRun-会议产出-演示.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),6000);toast('已生成演示 CSV。');
 }
 sheet.addEventListener('close',()=>{sheet.classList.remove('fl-dialog','fl-bottom','fl-dark','fl-chat-settings','fl-publish-dialog','fl-photo-dialog');submitForm=null;if(lastTrigger?.isConnected)lastTrigger.focus();lastTrigger=null;});
-sheet.addEventListener('submit',e=>{
-  e.preventDefault();if(!submitForm)return;
-  try {const msg=submitForm(new FormData(e.target));sheet.close();render();screen.focus({preventScroll:true});toast(msg);}
-  catch(err){sheet.querySelector('.form-error').textContent=err.message;}
+sheet.addEventListener('submit',async e=>{
+  e.preventDefault();
+  const form=e.target, onSubmit=submitForm;
+  if(!onSubmit||form.getAttribute('aria-busy')==='true')return;
+  const isActive=()=>sheet.open&&form.isConnected&&submitForm===onSubmit;
+  const button=form.querySelector('button[type="submit"]');
+  form.setAttribute('aria-busy','true');
+  if(button)button.disabled=true;
+  try{
+    const result=onSubmit(new FormData(form),isActive);
+    const msg=result instanceof Promise?await result:result;
+    if(isActive()){sheet.close();render();screen.focus({preventScroll:true});toast(msg);}
+  }catch(err){if(isActive())form.querySelector('.form-error').textContent=err.message;}
+  finally{form.removeAttribute('aria-busy');if(button)button.disabled=false;}
 });
 document.addEventListener('change',e=>{
   const el=e.target;
+  if(el.dataset.change==='availability'&&state.route?.type==='availability'){
+    const scopes=availabilityScopes(), key=el.dataset.id, value=key==='week'?Number(el.value):el.value;
+    if(scopes.length&&((key==='scope'&&scopes.includes(value))||(key==='year'&&Timetable.years.includes(value))
+      ||(key==='week'&&Number.isInteger(value)&&value>=1&&value<=Timetable.weekCount))){
+      state.availability[key]=value;render(true);
+    }
+    return;
+  }
+  const canChangeCourse=state.route?.type==='timetable'&&canUseTimetable(state.role);
+  if(canChangeCourse&&el.dataset.change==='courseYear'&&Timetable.years.includes(el.value)){state.timetable.year=el.value;render(true);}
+  if(canChangeCourse&&el.dataset.change==='courseWeek'){
+    const week=Number(el.value);
+    if(Number.isInteger(week)&&week>=1&&week<=Timetable.weekCount){state.timetable.week=week;render(true);}
+  }
   if(el.dataset.change==='order'){state.order=el.value;render(true);}
   if(el.dataset.change==='statFilter'){state.statsFilter[el.dataset.id]=el.value;if(el.dataset.id==='dept')state.statsFilter.project='all';state.metric='all';render(true);}
   if(el.form?.id==='dialog-form'&&['assignmentMode','owner'].includes(el.name))syncAssignmentFields(el.form);
@@ -470,6 +509,10 @@ document.addEventListener('click',e=>{
     let focus=true;
     if(action.startsWith('ui-')){uiMore(action,id,hit);return;}
     if(action==='form'){showForm(id);return;}
+    if(action.startsWith('course')&&(!canUseTimetable(state.role)||state.route?.type!=='timetable'))return;
+    if(action==='courseNew'){openTimetableAdd(id);return;}
+    if(action==='courseDetail'){openTimetableDetail(id);return;}
+    if(action==='courseImport'){openTimetableImport();return;}
     if(action==='rolePicker'){rolePicker();return;}
     if(action==='dismiss'){sheet.close();return;}
     if(action==='reset'){modal('重置原型演示',note('将恢复初始事项并清空本轮演示操作。'),'确认重置',()=>{state=seed();resetReplica();return '已恢复初始演示。';});return;}
@@ -479,10 +522,15 @@ document.addEventListener('click',e=>{
       if(sheet.open)sheet.close();
       const route=state.route;showRole(id);ui.query='';
       if(uiAuth())state.nav='messages';
-      if(route?.type==='task'&&canTask(task(route.id))||route?.type==='project'&&canProject(project(route.id))||route?.type==='meeting'&&canMeeting(meeting(route.id)))state.route={type:route.type,id:route.id,prev:null};
+      if(route?.type==='availability'&&availabilityScopes().length||route?.type==='timetable'&&canUseTimetable(state.role)||route?.type==='task'&&canTask(task(route.id))||route?.type==='project'&&canProject(project(route.id))||route?.type==='meeting'&&canMeeting(meeting(route.id)))state.route={type:route.type,id:route.id,prev:null};
       toast(`已切换为${DEMO_ROLES[id]} · ${nameOf(id)}`);
     }
-    else if(action==='reviewStats'){if(sheet.open)sheet.close();showRole(canCreateWork()?state.role:'lead');state.nav='reviewStats';state.stats='tasks';state.metric='all';}
+    else if(action==='reviewStats'){
+      if(id==='meetings'&&!canManageMeetings())return;
+      if(sheet.open)sheet.close();
+      if(!canCreateWork())showRole('lead');
+      state.route=null;state.nav='reviewStats';state.stats=id==='meetings'?'meetings':'tasks';state.metric='all';
+    }
     else if(action==='nav'){if(!isNavVisible(id))return;state.nav=id;state.route=null;state.metric='all';}
     else if(action==='module')jumpModule(id);
     else if(action==='system'){go('system','');}
@@ -491,8 +539,17 @@ document.addEventListener('click',e=>{
       alert.read=true;alert.hidden=true;state.module=alert.type==='meeting'?'meetings':'tasks';go(alert.type,alert.target);
     }
     else if(action==='systemHide'){const alert=mySystemAlerts().find(n=>n.id===id);if(alert)alert.hidden=true;}
+    else if(action==='timetable'||action==='availability')go(action,'');
+    else if(action==='courseWeek'){
+      if(!['-1','1'].includes(id))return;
+      state.timetable.week=Math.max(1,Math.min(Timetable.weekCount,state.timetable.week+Number(id)));
+      render(true);
+      const next=screen.querySelector(`[data-act="courseWeek"][data-id="${id}"]`);
+      if(next?.disabled)screen.querySelector('[data-focus="course-week"]')?.focus();else next?.focus();
+      return;
+    }
     else if(action==='todoTab'){state.todoTab=id;if(id==='done')state.order='recent';focus=false;}
-    else if(action==='stats'){if(id==='meetings'&&!canManage(DEPT))return;state.stats=id;state.metric='all';}
+    else if(action==='stats'){if(id==='meetings'&&!canManageMeetings())return;state.stats=id;state.metric='all';}
     else if(action==='metric'){state.metric=id;focus=false;}
     else if(action==='back')state.route=state.route?.prev||null;
     else if(action==='notices'){for(const n of visibleNotices()){const key=`${state.role}:${n.id}`;if(!state.noticesRead.includes(key))state.noticesRead.push(key);}go('notices','');}
@@ -514,4 +571,5 @@ document.addEventListener('click',e=>{
 const previewView=new URLSearchParams(location.search).get('view');
 if(['messages','feed','profile'].includes(previewView))state.nav=previewView;
 if(previewView==='tasks')jumpModule('tasks');
+if(previewView==='timetable'){jumpModule('todo');go('timetable','');}
 render();

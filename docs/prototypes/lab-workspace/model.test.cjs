@@ -9,7 +9,11 @@ function setup(){
   const domStub={querySelector:()=>({addEventListener(){}}),querySelectorAll:()=>[],addEventListener(){}};
   const ctx=vm.createContext({document:domStub,assert:strict});
   const read=(file)=>fs.readFileSync(path.join(__dirname,file),'utf8');
+  vm.runInContext(read('timetable-model.js'),ctx);
   vm.runInContext(read('model.js'),ctx);
+  vm.runInContext(read('availability-model.js'),ctx);
+  vm.runInContext(read('timetable-view.js'),ctx);
+  vm.runInContext(read('availability-view.js'),ctx);
   vm.runInContext(read('app.js').split('const previewView=')[0],ctx);
   return (code)=>vm.runInContext(code,ctx);
 }
@@ -187,4 +191,148 @@ test('task statistics include unassigned tasks, exclude canceled ones, and use d
   state.statsFilter.period='month';state.statsFilter.dept=COLLAB_SCOPE;
   assert.deepEqual(scopedTasks().map(t=>t.id),['t9']);
   state.role='lead';assert.equal(scopedTasks().length,0);
+`));
+
+test('teacher can schedule a meeting across departments with invite-only alerts',()=>setup()(`
+  showRole('teacher');
+  assert.match(renderMeetings(),/发起预约/);
+  assert.match(renderMeetings(),/data-act="reviewStats" data-id="meetings"/);
+  assert.ok(canMeeting(meeting('m1')) && canMeeting(meeting('m5')));
+  assert.equal(canManageMeeting(COLLAB_SCOPE),false);
+  let submit, fields;
+  modal=(_title,html,_action,onSubmit)=>{fields=html;submit=onSubmit;};
+  meetingForm('meetingNew');
+  assert.match(fields,/name="meetingDept"/);
+  assert.match(fields,/value="IcePhone"/);
+  assert.match(fields,/value="WeRun"/);
+  assert.doesNotMatch(fields,/value="teacher"|value="wang"/);
+  const values={meetingDept:'IcePhone',name:'双部门联调',type:'内部集会',start:date(22,'16:00'),end:date(22,'17:00'),venue:'实验室',agenda:'联调安排'};
+  const data=(overrides,invite)=>({get:k=>({...values,...overrides})[k],getAll:()=>invite});
+  const initial=state.meetings.length;
+  assert.throws(()=>submit(data({meetingDept:''},['member'])),/归属部门/);
+  assert.throws(()=>submit(data({meetingDept:COLLAB_SCOPE},['member'])),/归属部门/);
+  assert.throws(()=>submit(data({},[])),/至少选择/);
+  assert.throws(()=>submit(data({},['member','member'])),/成员选择无效/);
+  assert.throws(()=>submit(data({},['teacher'])),/成员选择无效/);
+  assert.throws(()=>submit(data({end:date(22,'15:00')},['member'])),/晚于开始/);
+  assert.equal(state.meetings.length,initial);
+  assert.equal(state.systemAlerts.length,0);
+  assert.match(submit(data({},['member','yu'])),/会议已预约/);
+  const created=meeting(state.route.id);
+  assert.equal(created.dept,'IcePhone');
+  assert.equal(created.logs[0].actor,'teacher');
+  assert.deepEqual(Object.keys(created.attendees),['member','yu']);
+  assert.deepEqual(state.systemAlerts.map(a=>a.role).sort(),['member','yu']);
+  for(const role of ['member','yu'])assert.equal(todos(role).filter(t=>t.id===created.id).length,1);
+  assert.equal(todos('teacher').some(t=>t.id===created.id),false);
+  assert.equal(todos('xu').some(t=>t.id===created.id),false);
+  assert.equal(canMeeting(created),true);
+  showRole('lead');
+  assert.equal(canMeeting(created),false);
+`));
+
+test('meeting statistics constrain department, time, cancellation and drill-down',()=>setup()(`
+  showRole('teacher');state.stats='meetings';
+  state.statsFilter.dept=COLLAB_SCOPE;
+  assert.match(renderStats(),/全部部门/);
+  assert.equal(scopedMeetings().length,5);
+  state.statsFilter.meetingDept='IcePhone';
+  assert.deepEqual(scopedMeetings().map(m=>m.id),['m5']);
+  assert.match(renderStats(),/IcePhone 真机测试复盘/);
+  assert.doesNotMatch(renderStats(),/WeRun 第 12 次组会/);
+  assert.match(meetingDetail(scopedMeetings()[0]),/IcePhone 真机测试复盘/);
+  state.statsFilter.meetingDept='WeRun';
+  assert.equal(scopedMeetings().length,4);
+  meeting('m1').canceled=true;
+  assert.equal(scopedMeetings().length,3);
+  state.statsFilter.period='week';
+  assert.deepEqual(scopedMeetings().map(m=>m.id),['m2','m3']);
+  showRole('lead');state.stats='meetings';state.statsFilter.meetingDept='IcePhone';
+  assert.doesNotMatch(renderStats(),/全部部门/);
+  assert.ok(scopedMeetings().every(m=>m.dept==='WeRun'));
+  assert.equal(canMeeting(meeting('m5')),false);
+  showRole('member');state.stats='meetings';
+  assert.match(renderStats(),/无权查看统计/);
+  assert.equal(scopedMeetings().length,0);
+  assert.doesNotMatch(renderMeetings(),/发起预约|会议统计/);
+  assert.throws(()=>meetingForm('meetingNew'),/仅部门负责人或管理员/);
+`));
+
+test('department lead creates only within their department and cannot submit cross-department invitees',()=>setup()(`
+  showRole('lead');
+  let fields, submit;
+  modal=(_title,html,_action,onSubmit)=>{fields=html;submit=onSubmit;};
+  meetingForm('meetingNew');
+  assert.match(fields,/会议归属部门：WeRun/);
+  assert.doesNotMatch(fields,/name="meetingDept"|value="yu"|value="lead"/);
+  const values={meetingDept:'IcePhone',name:'组会预约',type:'组会',start:date(23,'16:00'),end:date(23,'17:00'),venue:'实验室',agenda:'组会安排'};
+  const data=(...ids)=>({get:k=>values[k],getAll:()=>ids});
+  assert.throws(()=>submit(data('yu')),/成员选择无效/);
+  assert.throws(()=>submit(data('lead')),/成员选择无效/);
+  submit(data('member'));
+  assert.equal(meeting(state.route.id).dept,'WeRun');
+`));
+
+test('todo keeps its original list and offers the timetable only to students',()=>setup(`
+  for(const role of ['member','lead','teacher','wang']){
+    showRole(role);
+    const html=renderTodo();
+    assert.match(html,/事项清单/);
+    assert.match(html,/待处理/);
+    assert.match(html,/已处理/);
+    assert.doesNotMatch(html,/待办事项表/);
+    assert.equal(html.includes('我的课表'),!isTeacher(role));
+    go('timetable','');
+    assert.equal(state.route?.type,isTeacher(role)?undefined:'timetable');
+  }
+  showRole('member');
+  assert.match(renderTimetable(),/1-2 节，08:00–08:45/);
+  assert.match(renderTimetable(),/11-12 节，20:45–22:30/);
+`));
+
+test('member availability is limited to teachers and department leads in their scope',()=>setup(`
+  const { year, week }=state.availability;
+  assert.doesNotMatch(renderTodo(),/成员空闲时间表/);
+  assert.equal(availabilityReport('WeRun',year,week),null);
+  go('availability','');assert.equal(state.route,null);
+  showRole('lead');
+  assert.match(renderTodo(),/成员空闲时间表/);
+  assert.deepEqual(availabilityScopes(),['WeRun']);
+  assert.equal(availabilityReport('all',year,week),null);
+  assert.equal(availabilityReport('IcePhone',year,week),null);
+  go('availability','');assert.equal(state.route.type,'availability');
+  assert.match(renderAvailability(),/WeRun.*第 12 周空闲时间/);
+  assert.doesNotMatch(renderAvailability(),/value="all"|value="IcePhone"/);
+  for(const role of ['teacher','wang']){
+    showRole(role);
+    assert.match(renderTodo(),/成员空闲时间表/);
+    assert.doesNotMatch(renderTodo(),/我的课表/);
+    assert.deepEqual(availabilityScopes(),['all','IcePhone','WeRun']);
+  }
+`));
+
+test('availability counts each member once and recalculates by department, year and week',()=>setup(`
+  const { year, week }=state.availability;
+  showRole('teacher');
+  const selected=(scope='all',y=year,w=week)=>availabilityReport(scope,y,w);
+  const all=selected(), ice=selected('IcePhone'), werun=selected('WeRun');
+  assert.equal(all.total,7);assert.equal(all.total,ice.total+werun.total);
+  assert.equal(all.recorded,7);
+  assert.deepEqual(all.slot('周一','1-2'),{free:0,busy:7,unknown:0,status:'busy'});
+  assert.deepEqual(all.slot('周一','7-8'),{free:6,busy:1,unknown:0,status:'partial'});
+  assert.deepEqual(all.slot('周日','11-12'),{free:7,busy:0,unknown:0,status:'common'});
+  assert.equal(ice.slot('周一','7-8').status,'common');
+  assert.equal(selected('all',year,30).slot('周一','1-2').status,'common');
+  assert.equal(selected('all',year,31),null);
+  const otherYear=Timetable.years[0];
+  assert.deepEqual(selected('IcePhone',otherYear).slot('周二','1-2'),{free:0,busy:0,unknown:2,status:'unknown'});
+  const added=Timetable.normalizeCourse(['新增测试课程','周日','11-12',String(week)]);
+  Timetable.save(state.timetable,'yu',otherYear,[{course:added}]);
+  assert.deepEqual(selected('IcePhone',otherYear).slot('周日','11-12'),{free:0,busy:1,unknown:1,status:'unknown'});
+  assert.deepEqual(selected('IcePhone',otherYear).slot('周日','9-10'),{free:1,busy:0,unknown:1,status:'unknown'});
+  assert.equal(selected('IcePhone',otherYear,week+1).slot('周日','11-12').free,1);
+  Timetable.save(state.timetable,'yu',year,[{course:added}]);
+  assert.equal(selected('IcePhone').slot('周日','11-12').status,'partial');
+  assert.equal(selected('WeRun').slot('周日','11-12').status,'common');
+  assert.doesNotMatch(renderAvailability(),/新增测试课程|移动应用开发/);
 `));
