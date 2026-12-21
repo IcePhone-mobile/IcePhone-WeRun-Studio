@@ -11,6 +11,7 @@ import 'package:icephone_mobile/data/repositories/task_repository.dart';
 import 'package:icephone_mobile/main.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/views/collaboration/collaboration_shell.dart';
+import 'package:icephone_mobile/views/collaboration/meetings/meetings_view.dart';
 import 'package:icephone_mobile/views/common/floating_glass_nav_bar.dart';
 import 'package:icephone_mobile/views/profile/profile_view.dart';
 import 'package:icephone_mobile/views/stats/stats_dashboard_view.dart';
@@ -57,7 +58,7 @@ void main() {
 
       await tester.drag(find.byType(TabBarView), const Offset(-250, 0));
       await tester.pumpAndSettle();
-      expect(find.text('会议功能准备中'), findsOneWidget);
+      expect(find.byType(CollaborationMeetingsView), findsOneWidget);
 
       await tester.tap(find.text('待办'));
       await tester.pumpAndSettle();
