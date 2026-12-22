@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:icephone_mobile/core/notifications/chat_notification_service.dart';
 import 'package:icephone_mobile/core/storage/local_chat_db.dart';
 import 'package:icephone_mobile/data/models/message_model.dart';
 import 'package:icephone_mobile/data/models/user_model.dart';
@@ -7,6 +8,7 @@ import 'package:icephone_mobile/data/repositories/chat_repository.dart';
 
 class ChatViewModel extends ChangeNotifier {
   final IChatRepository _chatRepo;
+  final IChatNotificationService _notificationService;
 
   List<ConversationModel> _recentConversations = [];
   List<UserModel> _contacts = [];
@@ -22,16 +24,30 @@ class ChatViewModel extends ChangeNotifier {
   Timer? _activeChatTimer;
   String? _syncedUserId;
   StreamSubscription<MessageModel>? _messageSubscription;
+  StreamSubscription<String>? _openConversationSubscription;
   final Map<String, ConversationFlags> _conversationFlags = {};
 
-  ChatViewModel({required IChatRepository chatRepository})
-      : _chatRepo = chatRepository {
+  /// 由系统通知点击带过来的待打开会话（消费一次即清空）
+  String? _pendingOpenPartnerId;
+
+  ChatViewModel({
+    required IChatRepository chatRepository,
+    IChatNotificationService? notificationService,
+  }) : _chatRepo = chatRepository,
+       _notificationService =
+           notificationService ?? LocalChatNotificationService.instance {
     _initMessageSubscription();
+    _initNotificationOpenStream();
   }
 
   void _initMessageSubscription() {
     _messageSubscription = _chatRepo.messageStream.listen((msg) {
       if (_syncedUserId == null) return;
+      final currentUserId = _syncedUserId!;
+      // 对方发来的新消息：先按免打扰/当前会话/前后台规则决定是否弹系统通知
+      if (msg.receiverId == currentUserId && msg.senderId != currentUserId) {
+        _notifyIncomingMessage(msg);
+      }
       if (msg.senderId == _syncedUserId || msg.receiverId == _syncedUserId) {
         // 如果正在单聊，则将收到的消息加入消息列表（去重与状态同步）
         if (_activePartnerId != null &&
@@ -59,6 +75,60 @@ class ChatViewModel extends ChangeNotifier {
     });
   }
 
+  /// 监听通知点击：App 运行中点击直接通知界面，冷启动则先暂存待登录后消费
+  void _initNotificationOpenStream() {
+    _pendingOpenPartnerId = _notificationService.takePendingOpenPartnerId();
+    _openConversationSubscription = _notificationService.openConversationStream
+        .listen((partnerId) {
+          _pendingOpenPartnerId = partnerId;
+          notifyListeners();
+        });
+  }
+
+  /// 是否弹系统通知：正在查看该会话、免打扰会话、应用前台这三种情况都不弹
+  void _notifyIncomingMessage(MessageModel msg) {
+    final partnerId = msg.senderId;
+    if (partnerId.isEmpty) return;
+    // 界面已经能看到这条消息，无需再提醒
+    if (_activePartnerId == partnerId) return;
+    // 免打扰会话完全静默：不弹通知、不出声、不振动
+    if (isMuted(partnerId)) return;
+    // 前台只更新界面未读红点，不弹系统通知（对齐微信行为）
+    if (_notificationService.isAppInForeground) return;
+
+    unawaited(
+      _notificationService.showChatMessage(
+        partnerId: partnerId,
+        senderName: _partnerName(partnerId),
+        body: _messagePreview(msg),
+      ),
+    );
+  }
+
+  String _partnerName(String partnerId) {
+    for (final contact in _contacts) {
+      if (contact.id == partnerId) return contact.name;
+    }
+    for (final conversation in _recentConversations) {
+      if (conversation.partner.id == partnerId) {
+        return conversation.partner.name;
+      }
+    }
+    return '新消息';
+  }
+
+  String _messagePreview(MessageModel msg) {
+    switch (msg.msgType) {
+      case MessageType.text:
+        return msg.content;
+      case MessageType.image:
+        return '[图片]';
+      case MessageType.file:
+        final name = msg.fileName;
+        return (name == null || name.isEmpty) ? '[文件]' : '[文件] $name';
+    }
+  }
+
   List<ConversationModel> get conversations => _recentConversations;
   List<ConversationModel> get recentConversations => _recentConversations;
   List<UserModel> get contacts => _contacts;
@@ -78,6 +148,16 @@ class ChatViewModel extends ChangeNotifier {
   String? get activePartnerId => _activePartnerId;
   String? get syncedUserId => _syncedUserId;
 
+  /// 通知点击后待打开的会话对端 ID（由外层消费）
+  String? get pendingOpenPartnerId => _pendingOpenPartnerId;
+
+  /// 取走待打开的会话 ID，避免重复跳转
+  String? takePendingOpenPartnerId() {
+    final partnerId = _pendingOpenPartnerId;
+    _pendingOpenPartnerId = null;
+    return partnerId;
+  }
+
   bool get isLoadingConversations => _isLoadingRecent;
   bool get isLoadingRecent => _isLoadingRecent;
   bool get isLoadingContacts => _isLoadingContacts;
@@ -96,6 +176,7 @@ class ChatViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _messageSubscription?.cancel();
+    _openConversationSubscription?.cancel();
     _activeChatTimer?.cancel();
     stopRealtimeSync();
     super.dispose();
@@ -111,11 +192,16 @@ class ChatViewModel extends ChangeNotifier {
     _messages = [];
     _conversationFlags.clear();
     _activePartnerId = null;
+    // 注意：不清 _pendingOpenPartnerId。通知冷启动时用户往往尚未完成会话恢复，
+    // 此时清空会导致点击通知后无法直达目标会话；
+    // 该值由 MainShellView 打开会话时消费一次，不会长期残留。
     _isLoadingRecent = false;
     _isLoadingContacts = false;
     _isRefreshingContacts = false;
     _isLoadingMessages = false;
     _syncedUserId = null;
+    // 退出登录后不应留下任何聊天通知
+    unawaited(_notificationService.cancelAll());
     if (notify) {
       notifyListeners();
     }
@@ -319,10 +405,52 @@ class ChatViewModel extends ChangeNotifier {
     }
   }
 
+  /// 按用户 ID 找到可进入会话的对端资料（优先内存，其次重新拉取联系人）
+  Future<UserModel?> resolvePartner(String partnerId) async {
+    for (final contact in _contacts) {
+      if (contact.id == partnerId) return contact;
+    }
+    for (final conversation in _recentConversations) {
+      if (conversation.partner.id == partnerId) return conversation.partner;
+    }
+    final currentUserId = _syncedUserId;
+    if (currentUserId == null) return null;
+    try {
+      _contacts = await _chatRepo.getAllContacts(currentUserId);
+      notifyListeners();
+    } catch (_) {
+      return null;
+    }
+    for (final contact in _contacts) {
+      if (contact.id == partnerId) return contact;
+    }
+    return null;
+  }
+
+  /// 登录进入主界面后申请通知权限（系统只会真正弹一次授权框）
+  Future<void> requestNotificationPermission() =>
+      _notificationService.requestPermission();
+
+  /// 当前仓储是否支持模拟对方来信（仅离线 Mock 环境提供）
+  bool get canSimulateIncomingMessage =>
+      _chatRepo is ChatIncomingMessageSimulator;
+
+  /// 模拟一条对方来信，便于无后端、单设备时验证提醒链路
+  Future<void> simulateIncomingMessage() async {
+    final currentUserId = _syncedUserId;
+    final repo = _chatRepo;
+    if (currentUserId == null || repo is! ChatIncomingMessageSimulator) return;
+    await (repo as ChatIncomingMessageSimulator).simulateIncomingMessage(
+      currentUserId,
+    );
+  }
+
   /// 进入与特定联系人的单聊会话 (断网秒开 + 后台静默增量刷新 + 双向会话实时同步)
   Future<void> enterChat(String currentUserId, String partnerId) async {
     _activePartnerId = partnerId;
     _syncedUserId ??= currentUserId;
+    // 进入会话即视为看过，撤掉该会话尚未点击的系统通知
+    unawaited(_notificationService.cancelForConversation(partnerId));
 
     // 1. 优先从本地 SQLite 数据库秒开拉取历史消息，实现 0ms 视觉直达
     if (LocalChatDb.instance.isInitialized) {

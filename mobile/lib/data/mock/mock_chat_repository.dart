@@ -4,7 +4,7 @@ import 'package:icephone_mobile/data/models/message_model.dart';
 import 'package:icephone_mobile/data/models/user_model.dart';
 import 'package:icephone_mobile/data/repositories/chat_repository.dart';
 
-class MockChatRepository implements IChatRepository {
+class MockChatRepository implements IChatRepository, ChatIncomingMessageSimulator {
   final List<MessageModel> _messages = List.from(MockData.initialMessages);
   final StreamController<MessageModel> _messageController =
       StreamController<MessageModel>.broadcast();
@@ -111,5 +111,30 @@ class MockChatRepository implements IChatRepository {
     _messages.removeWhere((m) =>
         (m.senderId == currentUserId && m.receiverId == partnerId) ||
         (m.senderId == partnerId && m.receiverId == currentUserId));
+  }
+
+  /// 模拟对方来信：随机挑一位联系人给当前用户发一条消息
+  @override
+  Future<MessageModel> simulateIncomingMessage(String currentUserId) async {
+    final candidates =
+        MockData.users.where((u) => u.id != currentUserId).toList();
+    if (candidates.isEmpty) {
+      throw StateError('Mock 数据中没有可用的联系人');
+    }
+    final partner = candidates[DateTime.now().millisecond % candidates.length];
+    final now = DateTime.now();
+    final message = MessageModel(
+      id: 'msg_mock_${now.millisecondsSinceEpoch}',
+      clientMsgId: 'c_mock_${now.millisecondsSinceEpoch}',
+      senderId: partner.id,
+      receiverId: currentUserId,
+      content: '这是一条模拟来信，用于验证系统通知提醒',
+      msgType: MessageType.text,
+      status: MessageStatus.success,
+      timestamp: now,
+    );
+    _messages.add(message);
+    _messageController.add(message);
+    return message;
   }
 }

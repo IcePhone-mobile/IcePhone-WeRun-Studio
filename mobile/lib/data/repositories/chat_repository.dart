@@ -29,3 +29,10 @@ abstract class IChatRepository {
   /// 清空与指定联系人的聊天记录（服务端数据库 + 本地 SQLite 缓存）
   Future<void> clearChatHistory(String currentUserId, String partnerId);
 }
+
+/// 仅离线 Mock 环境实现的「模拟对方来信」能力。
+///
+/// 用于在没有后端与第二台设备的情况下，验证消息提醒链路（含系统通知）。
+abstract class ChatIncomingMessageSimulator {
+  Future<MessageModel> simulateIncomingMessage(String currentUserId);
+}

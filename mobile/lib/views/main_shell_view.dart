@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/chat_viewmodel.dart';
+import 'package:icephone_mobile/views/chat/chat_detail_view.dart';
 import 'package:icephone_mobile/views/chat/conversation_list_view.dart';
 import 'package:icephone_mobile/views/collaboration/collaboration_shell.dart';
 import 'package:icephone_mobile/views/common/app_background.dart';
@@ -29,10 +30,57 @@ class _MainShellViewState extends State<MainShellView> {
       GlobalKey<ConversationListViewState>();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final chatVm = context.read<ChatViewModel>();
+      // 登录进入主界面后再申请通知权限，并消费冷启动时点击通知带来的会话
+      chatVm.requestNotificationPermission();
+      _openConversationFromNotification(chatVm.takePendingOpenPartnerId());
+    });
+  }
+
+  /// 从系统通知进入对应会话：切到消息页并打开该单聊
+  Future<void> _openConversationFromNotification(String? partnerId) async {
+    if (partnerId == null || !mounted) return;
+    final chatVm = context.read<ChatViewModel>();
+    // 先消费掉待打开标记，避免重复跳转
+    if (chatVm.takePendingOpenPartnerId() == null) return;
+
+    setState(() {
+      _previous = _current;
+      _current = _Destination.chat;
+    });
+
+    final partner = await chatVm.resolvePartner(partnerId);
+    if (!mounted || partner == null) return;
+
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => ChatDetailView(partner: partner)),
+    );
+    if (!mounted) return;
+    final currentUserId = context.read<AuthViewModel>().currentUser?.id;
+    if (currentUserId != null) {
+      chatVm.startRealtimeSync(currentUserId, periodic: true);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final chatVm = context.watch<ChatViewModel>();
     final unreadCount = chatVm.totalUnreadCount;
+
+    // 运行中点击通知时，由待打开会话的变化驱动跳转
+    final pendingPartnerId = context.select(
+      (ChatViewModel vm) => vm.pendingOpenPartnerId,
+    );
+    if (pendingPartnerId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openConversationFromNotification(pendingPartnerId);
+      });
+    }
 
     final canViewStats = context.select((AuthViewModel vm) => vm.isTeacher);
     final destinations = [

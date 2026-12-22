@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:icephone_mobile/core/network/api_client.dart';
+import 'package:icephone_mobile/core/notifications/chat_notification_service.dart';
 import 'package:icephone_mobile/core/storage/app_preferences.dart';
 import 'package:icephone_mobile/core/storage/local_chat_db.dart';
 import 'package:icephone_mobile/core/theme/app_theme.dart';
@@ -43,6 +44,8 @@ void main() async {
   final preferences = await AppPreferences.init();
   await preferences.discardLegacyTokens();
   await LocalChatDb.instance.init();
+  // 初始化系统通知通道（权限在登录进入主界面后再申请，避免首次启动即打扰）
+  await LocalChatNotificationService.instance.initialize();
   await ApiClient.instance.restoreSession();
   if (ApiClient.instance.token == null) {
     await preferences.clearCurrentUser();
