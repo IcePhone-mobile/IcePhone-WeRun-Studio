@@ -142,7 +142,7 @@ class _ChatOptionsSheetState extends State<ChatOptionsSheet> {
                     context,
                     icon: Icons.notifications_off_outlined,
                     title: '消息免打扰',
-                    subtitle: '开启后该会话不再显示未读红点提示',
+                    subtitle: '开启后该会话不再弹出系统通知，也不显示未读红点',
                     value: _muted,
                     onChanged: (value) async {
                       setState(() => _muted = value);

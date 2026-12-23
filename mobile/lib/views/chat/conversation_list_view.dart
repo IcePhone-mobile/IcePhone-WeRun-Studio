@@ -191,7 +191,7 @@ class ConversationListViewState extends State<ConversationListView>
         child: SafeArea(
           child: Column(
           children: [
-            _buildMemberSearchField(theme),
+            _buildMemberSearchField(theme, chatVm),
             if (searching)
               Expanded(
                 child: _buildSearchResultView(
@@ -680,54 +680,90 @@ class ConversationListViewState extends State<ConversationListView>
 
   /// 顶部搜索框：未聚焦显示「搜索」，聚焦后显示「请输入学号或姓名」
   /// 有输入就把下面整块换成搜索结果，清空后回到「最近 / 联系人」两个标签页
-  Widget _buildMemberSearchField(ThemeData theme) {
+  Widget _buildMemberSearchField(ThemeData theme, ChatViewModel chatVm) {
     final hasKeyword = _searchKeyword.isNotEmpty;
+
+    final searchField = TextField(
+      controller: _searchController,
+      focusNode: _searchFocus,
+      textInputAction: TextInputAction.search,
+      keyboardType: TextInputType.text,
+      // 只允许汉字、字母和数字，拼音连打时非法的候选也会被挡在框外
+      inputFormatters: [
+        FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9\u4e00-\u9fa5]')),
+      ],
+      style: const TextStyle(fontSize: 14),
+      onChanged: (value) => setState(() => _searchKeyword = value),
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: _searchFocus.hasFocus ? '请输入学号或姓名' : '搜索',
+        hintStyle: TextStyle(
+          fontSize: 14,
+          color: theme.colorScheme.secondary.withValues(alpha: 0.7),
+        ),
+        prefixIcon: Icon(
+          Icons.search_rounded,
+          size: 20,
+          color: theme.colorScheme.secondary.withValues(alpha: 0.8),
+        ),
+        prefixIconConstraints: const BoxConstraints(minWidth: 40),
+        suffixIcon: hasKeyword
+            ? IconButton(
+                icon: const Icon(Icons.close_rounded, size: 18),
+                tooltip: '清空',
+                onPressed: () {
+                  _searchController.clear();
+                  setState(() => _searchKeyword = '');
+                },
+              )
+            : null,
+        filled: true,
+        fillColor:
+            theme.colorScheme.surfaceContainer.withValues(alpha: 0.90),
+        contentPadding: const EdgeInsets.symmetric(vertical: 11),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(22),
+          borderSide: BorderSide.none,
+        ),
+      ),
+    );
+
+    // 离线 Mock 环境才提供演示入口：模拟对方来信以验证系统通知
+    if (!chatVm.canSimulateIncomingMessage) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+        child: searchField,
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
-      child: TextField(
-        controller: _searchController,
-        focusNode: _searchFocus,
-        textInputAction: TextInputAction.search,
-        keyboardType: TextInputType.text,
-        // 只允许汉字、字母和数字，拼音连打时非法的候选也会被挡在框外
-        inputFormatters: [
-          FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9\u4e00-\u9fa5]')),
+      child: Row(
+        children: [
+          Expanded(child: searchField),
+          const SizedBox(width: 6),
+          IconButton(
+            tooltip: '模拟对方来信（Mock 演示）',
+            icon: Icon(
+              Icons.notifications_active_outlined,
+              size: 20,
+              color: theme.colorScheme.primary,
+            ),
+            onPressed: () {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('3 秒后收到模拟来信，请切到后台查看系统通知'),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+              // 延迟发送，给演示者留出切到后台的时间
+              Future<void>.delayed(
+                const Duration(seconds: 3),
+                chatVm.simulateIncomingMessage,
+              );
+            },
+          ),
         ],
-        style: const TextStyle(fontSize: 14),
-        onChanged: (value) => setState(() => _searchKeyword = value),
-        decoration: InputDecoration(
-          isDense: true,
-          hintText: _searchFocus.hasFocus ? '请输入学号或姓名' : '搜索',
-          hintStyle: TextStyle(
-            fontSize: 14,
-            color: theme.colorScheme.secondary.withValues(alpha: 0.7),
-          ),
-          prefixIcon: Icon(
-            Icons.search_rounded,
-            size: 20,
-            color: theme.colorScheme.secondary.withValues(alpha: 0.8),
-          ),
-          prefixIconConstraints: const BoxConstraints(minWidth: 40),
-          suffixIcon: hasKeyword
-              ? IconButton(
-                  icon: const Icon(Icons.close_rounded, size: 18),
-                  tooltip: '清空',
-                  onPressed: () {
-                    _searchController.clear();
-                    setState(() => _searchKeyword = '');
-                  },
-                )
-              : null,
-          filled: true,
-          fillColor:
-              theme.colorScheme.surfaceContainer.withValues(alpha: 0.90),
-          contentPadding: const EdgeInsets.symmetric(vertical: 11),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(22),
-            borderSide: BorderSide.none,
-          ),
-        ),
       ),
     );
   }
