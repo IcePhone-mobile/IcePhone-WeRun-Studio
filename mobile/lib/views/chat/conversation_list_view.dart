@@ -7,6 +7,7 @@ import 'package:icephone_mobile/data/models/user_model.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/chat_viewmodel.dart';
 import 'package:icephone_mobile/views/chat/chat_detail_view.dart';
+import 'package:icephone_mobile/views/chat/widgets/chat_connection_banner.dart';
 import 'package:icephone_mobile/views/common/app_avatar.dart';
 import 'package:icephone_mobile/views/common/empty_state.dart';
 import 'package:icephone_mobile/views/common/member_avatar_link.dart';
@@ -80,11 +81,17 @@ class ConversationListViewState extends State<ConversationListView>
 
   @override
   void deactivate() {
-    // 切换页面或进入二级页时暂停列表轮询，保留全局同步状态
-    context.read<ChatViewModel>().pauseListPolling();
     // 离开「消息」页就清空搜索，免得回来还停在搜索结果里
     _clearSearchSilently();
     super.deactivate();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed && mounted) {
+      context.read<ChatViewModel>().onAppResumed();
+    }
   }
 
   /// 清空搜索并收起键盘
@@ -198,6 +205,11 @@ class ConversationListViewState extends State<ConversationListView>
           child: Column(
           children: [
             _buildMemberSearchField(theme, chatVm),
+            if (chatVm.showConnectionBanner)
+              ChatConnectionBanner(
+                state: chatVm.connectionState,
+                reconnecting: chatVm.hasConnectedBefore,
+              ),
             if (searching)
               Expanded(
                 child: _buildSearchResultView(

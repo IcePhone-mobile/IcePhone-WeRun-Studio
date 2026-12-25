@@ -14,6 +14,28 @@ abstract class IChatRepository {
   /// 获取与指定联系人的历史聊天记录
   Future<List<MessageModel>> getMessages(String currentUserId, String partnerId);
 
+  /// 基于会话序列号游标向上翻页加载历史消息（返回按 seq 升序排列的结果）
+  Future<List<MessageModel>> getMessagesByCursor(
+    String currentUserId,
+    String partnerId, {
+    int? beforeSeq,
+    int limit = 30,
+  });
+
+  /// 基于会话序列号增量拉取断线期间缺失的新消息
+  Future<MessageSyncPage> syncMessages(
+    String currentUserId,
+    String partnerId, {
+    int afterSeq = 0,
+    int limit = 100,
+  });
+
+  /// 重连或回到前台时增量同步会话摘要与总未读数
+  Future<ChatWorkspaceSync> syncWorkspace(
+    String currentUserId, {
+    DateTime? updatedAfter,
+  });
+
   /// 即时消息广播事件流（支持真实长连接推送与 Mock 实时事件联动）
   Stream<MessageModel> get messageStream;
 
@@ -26,8 +48,30 @@ abstract class IChatRepository {
   /// 标记消息为已读
   Future<void> markAsRead(String currentUserId, String partnerId);
 
+  /// 按已读水位线标记消息为已读（防止误标在途新消息）
+  Future<void> markAsReadUpTo(
+    String currentUserId,
+    String partnerId, {
+    int? upToSeq,
+  });
+
   /// 清空与指定联系人的聊天记录（服务端数据库 + 本地 SQLite 缓存）
   Future<void> clearChatHistory(String currentUserId, String partnerId);
+}
+
+/// 支持长连接实时推送、ACK 回执与连接状态观察的扩展仓储契约。
+abstract class IRealtimeChatRepository {
+  WsConnectionState get connectionState;
+  Stream<WsConnectionState> get connectionStateStream;
+  Stream<ChatAckEvent> get ackStream;
+  Stream<ChatReadReceiptEvent> get readReceiptStream;
+  Stream<WsErrorEvent> get errorStream;
+
+  void bindUser(String userId);
+  void connectWebSocketIfNeeded();
+  void closeRealtimeConnection();
+  bool sendMessageViaRealtime(MessageModel message);
+  bool sendReadViaRealtime(String peerId, {int? upToSeq});
 }
 
 /// 仅离线 Mock 环境实现的「模拟对方来信」能力。

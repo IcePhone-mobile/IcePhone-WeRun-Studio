@@ -78,6 +78,26 @@ public class WsChatPacket implements Serializable {
     private String status;
 
     /**
+     * 单聊关系主键
+     */
+    private String pairKey;
+
+    /**
+     * 消息在单聊会话内的递增序列号
+     */
+    private Long seq;
+
+    /**
+     * 已读水位序列号 (READ / READ_RECEIPT)
+     */
+    private Long upToSeq;
+
+    /**
+     * 业务错误码 (ERROR)
+     */
+    private Integer code;
+
+    /**
      * 错误说明
      */
     private String message;

@@ -76,6 +76,68 @@ class MockChatRepository implements IChatRepository, ChatIncomingMessageSimulato
   }
 
   @override
+  Future<List<MessageModel>> getMessagesByCursor(
+    String currentUserId,
+    String partnerId, {
+    int? beforeSeq,
+    int limit = 30,
+  }) async {
+    final all = await getMessages(currentUserId, partnerId);
+    final filtered = (beforeSeq != null && beforeSeq > 0)
+        ? all.where((m) => (m.seq ?? 0) > 0 && (m.seq ?? 0) < beforeSeq).toList()
+        : all;
+    if (filtered.length <= limit) return filtered;
+    return filtered.sublist(filtered.length - limit);
+  }
+
+  @override
+  Future<MessageSyncPage> syncMessages(
+    String currentUserId,
+    String partnerId, {
+    int afterSeq = 0,
+    int limit = 100,
+  }) async {
+    final all = await getMessages(currentUserId, partnerId);
+    final newer = all.where((m) => (m.seq ?? 0) > afterSeq).toList();
+    final hasMore = newer.length > limit;
+    final pageItems = hasMore ? newer.sublist(0, limit) : newer;
+    final latestSeq = all.fold<int>(0, (prev, m) {
+      final seq = m.seq ?? 0;
+      return seq > prev ? seq : prev;
+    });
+    final nextAfterSeq = pageItems.isNotEmpty
+        ? (pageItems.last.seq ?? afterSeq)
+        : afterSeq;
+    return MessageSyncPage(
+      messages: pageItems,
+      hasMore: hasMore,
+      nextAfterSeq: nextAfterSeq,
+      latestSeq: latestSeq,
+      clearedSeq: 0,
+    );
+  }
+
+  @override
+  Future<ChatWorkspaceSync> syncWorkspace(
+    String currentUserId, {
+    DateTime? updatedAfter,
+  }) async {
+    final conversations = await getRecentConversations(currentUserId);
+    final filtered = updatedAfter == null
+        ? conversations
+        : conversations.where((c) => c.updatedAt.isAfter(updatedAfter)).toList();
+    final totalUnread = conversations.fold<int>(
+      0,
+      (sum, c) => sum + c.unreadCount,
+    );
+    return ChatWorkspaceSync(
+      serverTime: DateTime.now(),
+      conversations: filtered,
+      totalUnreadCount: totalUnread,
+    );
+  }
+
+  @override
   Future<MessageModel> sendMessage(MessageModel message) async {
     await Future.delayed(const Duration(milliseconds: 80));
     _messages.add(message);
@@ -95,12 +157,25 @@ class MockChatRepository implements IChatRepository, ChatIncomingMessageSimulato
   }
 
   @override
-  Future<void> markAsRead(String currentUserId, String partnerId) async {
+  Future<void> markAsRead(String currentUserId, String partnerId) {
+    return markAsReadUpTo(currentUserId, partnerId);
+  }
+
+  @override
+  Future<void> markAsReadUpTo(
+    String currentUserId,
+    String partnerId, {
+    int? upToSeq,
+  }) async {
     for (int i = 0; i < _messages.length; i++) {
-      if (_messages[i].senderId == partnerId &&
-          _messages[i].receiverId == currentUserId &&
-          !_messages[i].isRead) {
-        _messages[i] = _messages[i].copyWith(isRead: true);
+      final msg = _messages[i];
+      final withinWatermark =
+          upToSeq == null || (msg.seq ?? 0) == 0 || (msg.seq ?? 0) <= upToSeq;
+      if (msg.senderId == partnerId &&
+          msg.receiverId == currentUserId &&
+          !msg.isRead &&
+          withinWatermark) {
+        _messages[i] = msg.copyWith(isRead: true);
       }
     }
   }

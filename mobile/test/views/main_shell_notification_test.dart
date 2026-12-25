@@ -54,6 +54,38 @@ class _StubChatRepository implements IChatRepository {
   ) async => [];
 
   @override
+  Future<List<MessageModel>> getMessagesByCursor(
+    String currentUserId,
+    String partnerId, {
+    int? beforeSeq,
+    int limit = 30,
+  }) async => [];
+
+  @override
+  Future<MessageSyncPage> syncMessages(
+    String currentUserId,
+    String partnerId, {
+    int afterSeq = 0,
+    int limit = 100,
+  }) async => const MessageSyncPage(
+    messages: [],
+    hasMore: false,
+    nextAfterSeq: 0,
+    latestSeq: 0,
+    clearedSeq: 0,
+  );
+
+  @override
+  Future<ChatWorkspaceSync> syncWorkspace(
+    String currentUserId, {
+    DateTime? updatedAfter,
+  }) async => ChatWorkspaceSync(
+    serverTime: DateTime.now(),
+    conversations: const [],
+    totalUnreadCount: 0,
+  );
+
+  @override
   Future<MessageModel> sendMessage(MessageModel message) async => message;
 
   @override
@@ -64,6 +96,13 @@ class _StubChatRepository implements IChatRepository {
 
   @override
   Future<void> markAsRead(String currentUserId, String partnerId) async {}
+
+  @override
+  Future<void> markAsReadUpTo(
+    String currentUserId,
+    String partnerId, {
+    int? upToSeq,
+  }) async {}
 
   @override
   Future<void> clearChatHistory(

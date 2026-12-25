@@ -7,6 +7,7 @@ import 'package:icephone_mobile/data/models/user_model.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/chat_viewmodel.dart';
 import 'package:icephone_mobile/views/chat/chat_options_sheet.dart';
+import 'package:icephone_mobile/views/chat/widgets/chat_connection_banner.dart';
 import 'package:icephone_mobile/views/common/app_background.dart';
 import 'package:icephone_mobile/views/common/member_avatar_link.dart';
 import 'package:icephone_mobile/views/common/role_badge.dart';
@@ -30,7 +31,8 @@ class _ChatDetailViewState extends State<ChatDetailView> {
   final ScrollController _scrollController = ScrollController();
   ChatViewModel? _chatVm;
   String? _currentUserId;
-  int _lastMessageCount = 0;
+  String? _lastTailKey;
+  bool _isRestoringHistoryScroll = false;
 
   @override
   void didChangeDependencies() {
@@ -42,6 +44,7 @@ class _ChatDetailViewState extends State<ChatDetailView> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final authVm = context.read<AuthViewModel>();
       if (authVm.currentUser != null) {
@@ -55,10 +58,49 @@ class _ChatDetailViewState extends State<ChatDetailView> {
 
   @override
   void dispose() {
+    _scrollController.removeListener(_onScroll);
     _chatVm?.leaveChat(_currentUserId);
     _textController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onScroll() {
+    if (_isRestoringHistoryScroll || !_scrollController.hasClients) return;
+    final chatVm = _chatVm;
+    final uid = _currentUserId;
+    if (chatVm == null ||
+        uid == null ||
+        !chatVm.hasMoreHistory ||
+        chatVm.isLoadingMoreHistory) {
+      return;
+    }
+    if (_scrollController.position.pixels <= 80) {
+      _loadOlderMessages(chatVm, uid);
+    }
+  }
+
+  Future<void> _loadOlderMessages(ChatViewModel chatVm, String uid) async {
+    if (_isRestoringHistoryScroll || !_scrollController.hasClients) return;
+    _isRestoringHistoryScroll = true;
+    final prevMaxExtent = _scrollController.position.maxScrollExtent;
+    final prevOffset = _scrollController.position.pixels;
+
+    try {
+      final added = await chatVm.loadMoreHistory(uid, widget.partner.id);
+      if (!mounted || added <= 0) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scrollController.hasClients) return;
+        final newMaxExtent = _scrollController.position.maxScrollExtent;
+        final target = (prevOffset + (newMaxExtent - prevMaxExtent)).clamp(
+          0.0,
+          newMaxExtent,
+        );
+        _scrollController.jumpTo(target);
+      });
+    } finally {
+      _isRestoringHistoryScroll = false;
+    }
   }
 
   /// 无动画地定位到最新消息（微信式）：消息未填满屏幕时保持顶部对齐，
@@ -226,9 +268,14 @@ class _ChatDetailViewState extends State<ChatDetailView> {
     }
 
     final messages = chatVm.messages;
-    if (messages.length != _lastMessageCount) {
-      _lastMessageCount = messages.length;
-      _jumpToBottom();
+    final tailKey = messages.isEmpty
+        ? null
+        : '${messages.last.id}|${messages.last.clientMsgId}';
+    if (tailKey != _lastTailKey) {
+      _lastTailKey = tailKey;
+      if (!_isRestoringHistoryScroll) {
+        _jumpToBottom();
+      }
     }
 
     return AppBackground(
@@ -292,6 +339,11 @@ class _ChatDetailViewState extends State<ChatDetailView> {
         ),
         body: Column(
           children: [
+            if (chatVm.showConnectionBanner)
+              ChatConnectionBanner(
+                state: chatVm.connectionState,
+                reconnecting: chatVm.hasConnectedBefore,
+              ),
             // 消息气泡列表
             Expanded(
               child: chatVm.isLoadingMessages
@@ -303,9 +355,24 @@ class _ChatDetailViewState extends State<ChatDetailView> {
                         horizontal: 16,
                         vertical: 12,
                       ),
-                      itemCount: messages.length,
+                      itemCount:
+                          messages.length + (chatVm.isLoadingMoreHistory ? 1 : 0),
                       itemBuilder: (context, index) {
-                        final msg = messages[index];
+                        if (chatVm.isLoadingMoreHistory && index == 0) {
+                          return const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 8),
+                            child: Center(
+                              child: SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                            ),
+                          );
+                        }
+                        final msgIndex =
+                            chatVm.isLoadingMoreHistory ? index - 1 : index;
+                        final msg = messages[msgIndex];
                         final isMe = msg.senderId == currentUser.id;
 
                         return _buildMessageItem(
@@ -689,7 +756,7 @@ class _ChatDetailViewState extends State<ChatDetailView> {
                         )
                       else
                         Text(
-                          msg.isRead ? '已读' : '未读',
+                          msg.isRead ? '已读' : '已送达',
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.w500,

@@ -65,6 +65,21 @@ public class MessageEntity implements Serializable {
      */
     private Integer isRead;
 
+    /**
+     * 单聊关系主键: min(userA, userB):max(userA, userB)
+     */
+    private String pairKey;
+
+    /**
+     * 单聊会话内严格递增序列号
+     */
+    private Long seq;
+
+    /**
+     * 是否已撤回: 0=正常, 1=已撤回
+     */
+    private Integer recalled;
+
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createTime;
 }

@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icephone_mobile/core/storage/local_chat_db.dart';
 import 'package:icephone_mobile/data/models/message_model.dart';
 import 'package:icephone_mobile/data/models/user_model.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
   group('LocalChatDb SQLite Offline Storage Tests', () {
@@ -185,6 +189,259 @@ void main() {
 
       expect(await db.getMessages(userA, partner), isEmpty);
       expect(await db.getMessages(userB, partner), isNotEmpty);
+    });
+
+    test('getMessagesByCursor 与 getMaxSeq 按 seq 正确分页与倒序回正', () async {
+      const ownerId = 'u_1';
+      const partnerId = 'u_2';
+      final base = DateTime(2026, 12, 25, 10, 0);
+
+      final items = List.generate(
+        5,
+        (i) => MessageModel(
+          id: 'srv_${i + 1}',
+          clientMsgId: 'cli_${i + 1}',
+          pairKey: 'u_1#u_2',
+          seq: i + 1,
+          senderId: i.isEven ? ownerId : partnerId,
+          receiverId: i.isEven ? partnerId : ownerId,
+          content: 'm${i + 1}',
+          timestamp: base.add(Duration(seconds: i)),
+        ),
+      );
+      await db.saveMessages(ownerId, items);
+
+      // 最新 2 条（升序）
+      final latestTwo = await db.getMessagesByCursor(ownerId, partnerId, limit: 2);
+      expect(latestTwo.map((m) => m.seq).toList(), [4, 5]);
+
+      // 游标向前翻 2 条
+      final earlierTwo = await db.getMessagesByCursor(
+        ownerId,
+        partnerId,
+        beforeSeq: 4,
+        limit: 2,
+      );
+      expect(earlierTwo.map((m) => m.seq).toList(), [2, 3]);
+
+      expect(await db.getMaxSeq(ownerId, partnerId), 5);
+    });
+
+    test('updateMessageAck 在权威行已存在时不发生主键冲突并合并去重', () async {
+      const ownerId = 'u_1';
+      const partnerId = 'u_2';
+      final now = DateTime(2026, 12, 25, 10, 5);
+
+      // 本地乐观发送行
+      await db.saveMessage(
+        ownerId,
+        MessageModel(
+          id: 'tmp_c1',
+          clientMsgId: 'c1',
+          senderId: ownerId,
+          receiverId: partnerId,
+          content: 'hello',
+          status: MessageStatus.sending,
+          timestamp: now,
+        ),
+      );
+      // 模拟重连补偿提前写入了服务端权威行
+      await db.saveMessage(
+        ownerId,
+        MessageModel(
+          id: 'srv_1',
+          clientMsgId: 'c1',
+          pairKey: 'u_1#u_2',
+          seq: 9,
+          senderId: ownerId,
+          receiverId: partnerId,
+          content: 'hello',
+          status: MessageStatus.success,
+          timestamp: now.add(const Duration(seconds: 1)),
+        ),
+      );
+
+      await db.updateMessageAck(
+        ownerId,
+        'c1',
+        serverId: 'srv_1',
+        pairKey: 'u_1#u_2',
+        seq: 9,
+        timestamp: now.add(const Duration(seconds: 1)),
+      );
+
+      final msgs = await db.getMessages(ownerId, partnerId);
+      expect(msgs, hasLength(1));
+      expect(msgs.single.id, 'srv_1');
+      expect(msgs.single.seq, 9);
+      expect(msgs.single.status, MessageStatus.success);
+    });
+
+    test('markMessagesReadUpTo 按方向与水位更新已读状态及会话水位', () async {
+      const ownerId = 'u_1';
+      const partnerId = 'u_2';
+      const partner = UserModel(
+        id: partnerId,
+        phone: '13800000002',
+        name: '李四',
+        gender: UserGender.male,
+        role: UserRole.student,
+        organization: 'IcePhone',
+      );
+      final now = DateTime(2026, 12, 25, 10, 10);
+
+      await db.saveConversations(ownerId, [
+        ConversationModel(
+          id: 'conv_u_1_u_2',
+          pairKey: 'u_1#u_2',
+          lastMsgSeq: 3,
+          partner: partner,
+          updatedAt: now,
+        ),
+      ]);
+      await db.saveMessages(ownerId, [
+        MessageModel(
+          id: 'm1',
+          clientMsgId: 'c1',
+          pairKey: 'u_1#u_2',
+          seq: 1,
+          senderId: ownerId,
+          receiverId: partnerId,
+          content: 'out1',
+          timestamp: now,
+        ),
+        MessageModel(
+          id: 'm2',
+          clientMsgId: 'c2',
+          pairKey: 'u_1#u_2',
+          seq: 2,
+          senderId: partnerId,
+          receiverId: ownerId,
+          content: 'in2',
+          timestamp: now.add(const Duration(seconds: 1)),
+        ),
+        MessageModel(
+          id: 'm3',
+          clientMsgId: 'c3',
+          pairKey: 'u_1#u_2',
+          seq: 3,
+          senderId: ownerId,
+          receiverId: partnerId,
+          content: 'out3',
+          timestamp: now.add(const Duration(seconds: 2)),
+        ),
+      ]);
+
+      await db.markMessagesReadUpTo(ownerId, partnerId, 2, outgoing: false);
+      await db.markMessagesReadUpTo(ownerId, partnerId, 1, outgoing: true);
+
+      final msgs = await db.getMessages(ownerId, partnerId);
+      expect(msgs.firstWhere((m) => m.id == 'm1').isRead, isTrue);
+      expect(msgs.firstWhere((m) => m.id == 'm2').isRead, isTrue);
+      expect(msgs.firstWhere((m) => m.id == 'm3').isRead, isFalse);
+
+      final conv = (await db.getRecentConversations(ownerId)).single;
+      expect(conv.lastReadSeq, 2);
+      expect(conv.peerReadSeq, 1);
+      expect(await db.getLatestConversationUpdatedAt(ownerId), now);
+    });
+
+    test('v2 数据库升级至 v3 保留历史消息并补齐新列', () async {
+      await db.close();
+      final tempDir = await Directory.systemTemp.createTemp('ice_chat_v2_');
+      addTearDown(() async {
+        await db.close();
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+
+      final dbPath = p.join(tempDir.path, 'legacy_v2.db');
+      sqfliteFfiInit();
+      final legacy = await databaseFactoryFfi.openDatabase(
+        dbPath,
+        options: OpenDatabaseOptions(
+          version: 2,
+          onCreate: (rawDb, _) async {
+            await rawDb.execute('''
+              CREATE TABLE local_message (
+                owner_user_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                client_msg_id TEXT,
+                sender_id TEXT NOT NULL,
+                receiver_id TEXT NOT NULL,
+                content TEXT NOT NULL,
+                msg_type TEXT NOT NULL,
+                file_name TEXT,
+                file_size INTEGER,
+                is_read INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'success',
+                timestamp INTEGER NOT NULL,
+                PRIMARY KEY (owner_user_id, id)
+              )
+            ''');
+            await rawDb.execute('''
+              CREATE TABLE local_conversation (
+                owner_user_id TEXT NOT NULL,
+                partner_id TEXT NOT NULL,
+                partner_json TEXT NOT NULL,
+                last_msg_id TEXT,
+                last_msg_content TEXT,
+                last_msg_type TEXT,
+                last_msg_time INTEGER,
+                unread_count INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (owner_user_id, partner_id)
+              )
+            ''');
+            await rawDb.execute('''
+              CREATE TABLE local_conversation_flag (
+                owner_user_id TEXT NOT NULL,
+                partner_id TEXT NOT NULL,
+                is_pinned INTEGER NOT NULL DEFAULT 0,
+                is_muted INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (owner_user_id, partner_id)
+              )
+            ''');
+            await rawDb.insert('local_message', {
+              'owner_user_id': 'u_legacy',
+              'id': 'legacy_m1',
+              'client_msg_id': 'legacy_c1',
+              'sender_id': 'u_legacy',
+              'receiver_id': 'u_peer',
+              'content': '旧版离线消息',
+              'msg_type': 'TEXT',
+              'is_read': 1,
+              'status': 'success',
+              'timestamp': DateTime(2026, 12, 20).millisecondsSinceEpoch,
+            });
+          },
+        ),
+      );
+      await legacy.close();
+
+      await db.init(customPath: dbPath);
+      final msgs = await db.getMessages('u_legacy', 'u_peer');
+      expect(msgs, hasLength(1));
+      expect(msgs.single.content, '旧版离线消息');
+      expect(msgs.single.seq, isNull);
+      expect(msgs.single.recalled, isFalse);
+
+      // 升级后新列可正常写入与查询
+      await db.saveMessage(
+        'u_legacy',
+        MessageModel(
+          id: 'new_m2',
+          clientMsgId: 'new_c2',
+          pairKey: 'u_legacy#u_peer',
+          seq: 1,
+          senderId: 'u_peer',
+          receiverId: 'u_legacy',
+          content: '升级后新消息',
+          timestamp: DateTime(2026, 12, 25),
+        ),
+      );
+      expect(await db.getMaxSeq('u_legacy', 'u_peer'), 1);
     });
   });
 }
