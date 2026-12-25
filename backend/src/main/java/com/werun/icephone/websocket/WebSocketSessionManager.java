@@ -23,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class WebSocketSessionManager {
 
     private final AuthSessionService authSessions;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper;
 
     /**
      * 用户 ID -> 活跃 WebSocket 会话集合 (支持同用户多端登录)
@@ -96,12 +96,22 @@ public class WebSocketSessionManager {
      * 向指定用户的所有活跃连接推送信令包
      */
     public void sendPacketToUser(String userId, WsChatPacket packet) {
+        sendPacketToUserExcept(userId, null, packet);
+    }
+
+    /**
+     * 向指定用户除 excludeSessionId 外的所有活跃连接推送信令包（多端自同步）
+     */
+    public void sendPacketToUserExcept(String userId, String excludeSessionId, WsChatPacket packet) {
         Set<WebSocketSession> sessions = userSessions.get(userId);
         if (sessions == null || sessions.isEmpty()) {
             return;
         }
 
         for (WebSocketSession session : sessions) {
+            if (excludeSessionId != null && excludeSessionId.equals(session.getId())) {
+                continue;
+            }
             if (session.isOpen()) {
                 sendPacket(session, packet);
             }

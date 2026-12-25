@@ -63,6 +63,36 @@ public class ConversationEntity implements Serializable {
      */
     private Integer unreadCount;
 
+    /**
+     * 单聊关系主键: min(userA, userB):max(userA, userB)
+     */
+    private String pairKey;
+
+    /**
+     * 会话最新消息序列号
+     */
+    private Long lastMsgSeq;
+
+    /**
+     * 本人已读水位序列号
+     */
+    private Long lastReadSeq;
+
+    /**
+     * 对端已读水位序列号
+     */
+    private Long peerReadSeq;
+
+    /**
+     * 单向清空水位序列号（seq <= clearedSeq 对本人不可见）
+     */
+    private Long clearedSeq;
+
+    /**
+     * 是否从本人会话列表隐藏: 0=显示, 1=隐藏
+     */
+    private Integer hidden;
+
     @TableField(fill = FieldFill.INSERT_UPDATE)
     private LocalDateTime updateTime;
 }

@@ -364,14 +364,15 @@ Authorization: Bearer <您的JWT_Token>
 
 ---
 
-### 4.2 分页拉取与指定联系人的历史聊天记录
+### 4.2 查询与指定联系人的历史聊天记录（游标分页）
 - **路径**：`GET /api/chat/messages/{peerUserId}`
 - **鉴权要求**：需要 Token
 - **路径参数**：`peerUserId` (String, 必填) - 聊天对象用户 ID
 - **查询参数 (Query Params)**：
-  - `page` (Integer, 选填, 默认 1) - 页码
-  - `size` (Integer, 选填, 默认 50) - 每页条数
-- **响应体示例 (200 OK)**：
+  - `beforeSeq` (Long, 选填) - 游标：拉取 `seq < beforeSeq` 的更早消息；留空则返回最新一页
+  - `limit` (Integer, 选填, 默认 30, 最大 100) - 游标模式每页条数；服务端按 `seq` 倒序查询后再按升序返回
+  - `page` / `size` (Integer, 已弃用) - 仅当未传 `beforeSeq` 与 `limit` 且显式传 `page` 时保留旧版兼容
+- **响应体示例 (200 OK)**：返回 `MessageDTO[]`（含权威 `pairKey`、`seq`、`recalled`、`isRead`）。
 ```json
 {
   "code": 200,
@@ -380,6 +381,8 @@ Authorization: Bearer <您的JWT_Token>
     {
       "id": "msg_1",
       "clientMsgId": "c_1",
+      "pairKey": "u_student_1:u_teacher_1",
+      "seq": 1,
       "senderId": "u_student_1",
       "receiverId": "u_teacher_1",
       "content": "周老师您好，移动端 MVVM 架构方案已经升级完成，支持实时消息流与分类联系人。",
@@ -387,21 +390,51 @@ Authorization: Bearer <您的JWT_Token>
       "fileName": null,
       "fileSize": null,
       "isRead": true,
+      "recalled": false,
       "timestamp": "2026-10-13T17:15:00"
-    },
-    {
-      "id": "msg_3",
-      "clientMsgId": "c_3",
-      "senderId": "u_student_1",
-      "receiverId": "u_teacher_1",
-      "content": "/uploads/IcePhone架构演进与需求规范.pdf",
-      "msgType": "FILE",
-      "fileName": "IcePhone架构演进与需求规范.pdf",
-      "fileSize": 2450000,
-      "isRead": true,
-      "timestamp": "2026-10-13T17:40:00"
     }
   ],
+  "timestamp": 1729220000000
+}
+```
+
+### 4.2.1 单聊增量同步（断线补偿 / seq 空洞补齐）
+- **路径**：`GET /api/chat/messages/{peerUserId}/sync`
+- **鉴权要求**：需要 Token
+- **查询参数**：
+  - `afterSeq` (Long, 选填, 默认 0) - 本地已有最大序列号
+  - `limit` (Integer, 选填, 默认 100, 最大 200) - 单页拉取上限
+- **响应体示例 (200 OK)**：
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": {
+    "pairKey": "u_student_1:u_teacher_1",
+    "messages": [],
+    "hasMore": false,
+    "nextAfterSeq": 4,
+    "latestSeq": 4,
+    "clearedSeq": 0
+  },
+  "timestamp": 1729220000000
+}
+```
+
+### 4.2.2 全局会话补偿
+- **路径**：`GET /api/chat/sync`
+- **鉴权要求**：需要 Token
+- **查询参数**：`updatedAfter` (ISO-8601 本地时间, 选填) - 仅返回该时间之后有变更的会话；`GET /api/chat/conversations` 同样支持此可选参数
+- **响应体示例 (200 OK)**：
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": {
+    "serverTime": "2026-12-25T10:30:00",
+    "conversations": [],
+    "totalUnreadCount": 0
+  },
   "timestamp": 1729220000000
 }
 ```
@@ -434,14 +467,15 @@ Authorization: Bearer <您的JWT_Token>
 
 ---
 
-### 4.4 标记与指定联系人的消息为已读
+### 4.4 标记与指定联系人的消息为已读（支持水位）
 - **路径**：`POST /api/chat/read/{peerUserId}`
 - **鉴权要求**：需要 Token
 - **路径参数**：`peerUserId` (String, 必填) - 聊天对象用户 ID
+- **请求体 (选填)**：`{ "upToSeq": 42 }`；省略时默认推进至当前会话最新 `lastSeq`
 - **业务行为**：
-  1. 将该联系人发给当前用户的所有未读消息置为 `is_read = 1`；
-  2. 将与该联系人的会话 `unreadCount` 清零；
-  3. 若该联系人当前在线，向其推达 `READ_RECEIPT` 已读通知。
+  1. 仅将 `seq <= upToSeq` 且对方发给当前用户的未读消息置为 `is_read = 1`（防止误标在途新消息）；
+  2. 单调推进当前用户 `lastReadSeq` 并重算 `unreadCount`，同时单调推进对端 `peerReadSeq`；
+  3. 事务提交后向对端及本人其他在线设备推达含 `pairKey` 与 `upToSeq` 的 `READ_RECEIPT`。
 - **响应体示例 (200 OK)**：
 ```json
 {
@@ -492,14 +526,14 @@ Authorization: Bearer <您的JWT_Token>
 
 ---
 
-### 4.7 清空与指定联系人的聊天记录
+### 4.7 清空与指定联系人的聊天记录（单向水位）
 - **路径**：`DELETE /api/chat/conversation/{peerUserId}`
 - **鉴权要求**：需要 Token
 - **路径参数**：`peerUserId` (String, 必填) - 聊天对象用户 ID
 - **业务行为**：
-  1. 双向删除当前用户与指定联系人之间的全部消息明细；
-  2. 删除双方的会话索引记录（`conv_<A>_<B>` 与 `conv_<B>_<A>`），避免清空后仍残留在最近会话列表；
-  3. 移动端同步清理本地 SQLite 中对应的离线消息、会话索引与置顶/免打扰设置。
+  1. 仅推进当前用户视角的 `clearedSeq = max(clearedSeq, lastSeq)`、`lastReadSeq = max(lastReadSeq, lastSeq)`，置 `unreadCount = 0` 与 `hidden = 1`；
+  2. **不物理删除消息，也不影响对端会话与历史**；后续收到新消息（`seq > clearedSeq`）时自动恢复展示；
+  3. 移动端同步清理本地 SQLite 中对应的离线消息与会话展示。
 - **响应体示例 (200 OK)**：
 ```json
 {
@@ -557,16 +591,19 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 }
 ```
 - **服务端下行确认回执 (ACK)**：
-  服务端完成入库和会话维护后，立即向发送方当前连接回复确认，包含服务端生成的主键 `id`：
+  服务端完成入库、会话更新及 `afterCommit` 分发注册后，向来源连接回复权威确认（含 `pairKey` 与会话内递增 `seq`）：
 ```json
 {
   "event": "ACK",
   "clientMsgId": "c_20261018_1001",
   "id": "m_a1b2c3d4e5f6...",
+  "pairKey": "u_student_1:u_teacher_1",
+  "seq": 5,
   "status": "SUCCESS",
   "timestamp": "2026-10-18T11:00:05.456"
 }
 ```
+> 事务提交后，服务端同时向接收方全部在线设备与发送方**其他**在线设备推送 `MESSAGE`（来源 WS 连接不重复推送 echo）。`ERROR` 包统一脱敏为 `{ "event": "ERROR", "code": 400|500, "clientMsgId": "...", "message": "..." }`。
 
 ---
 
@@ -605,15 +642,17 @@ ws://localhost:8088/ws/chat?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 ```json
 {
   "action": "READ",
-  "peerId": "u_teacher_1"
+  "peerId": "u_teacher_1",
+  "upToSeq": 5
 }
 ```
-- **对端接收已读回执 (READ_RECEIPT)**：
-  若聊天对端在线，将收到已读通知，用于更新聊天界面双对勾/已读状态：
+- **对端及本人其他设备接收已读回执 (READ_RECEIPT)**：
 ```json
 {
   "event": "READ_RECEIPT",
+  "pairKey": "u_student_1:u_teacher_1",
   "peerId": "u_student_1",
+  "upToSeq": 5,
   "timestamp": "2026-10-18T11:01:00.000"
 }
 ```

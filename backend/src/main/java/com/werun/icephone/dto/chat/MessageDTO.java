@@ -19,6 +19,8 @@ public class MessageDTO implements Serializable {
 
     private String id;
     private String clientMsgId;
+    private String pairKey;
+    private Long seq;
     private String senderId;
     private String receiverId;
     private String content;
@@ -26,6 +28,7 @@ public class MessageDTO implements Serializable {
     private String fileName;
     private Long fileSize;
     private Boolean isRead;
+    private Boolean recalled;
     private LocalDateTime timestamp;
 
     public static MessageDTO fromEntity(MessageEntity entity) {
@@ -35,6 +38,8 @@ public class MessageDTO implements Serializable {
         return MessageDTO.builder()
                 .id(entity.getId())
                 .clientMsgId(entity.getClientMsgId())
+                .pairKey(entity.getPairKey())
+                .seq(entity.getSeq())
                 .senderId(entity.getSenderId())
                 .receiverId(entity.getReceiverId())
                 .content(entity.getContent())
@@ -42,6 +47,7 @@ public class MessageDTO implements Serializable {
                 .fileName(entity.getFileName())
                 .fileSize(entity.getFileSize())
                 .isRead(entity.getIsRead() != null && entity.getIsRead() == 1)
+                .recalled(entity.getRecalled() != null && entity.getRecalled() == 1)
                 .timestamp(entity.getCreateTime())
                 .build();
     }

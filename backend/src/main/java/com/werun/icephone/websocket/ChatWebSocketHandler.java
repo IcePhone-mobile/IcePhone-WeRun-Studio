@@ -1,6 +1,7 @@
 package com.werun.icephone.websocket;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.werun.icephone.common.exception.BusinessException;
 import com.werun.icephone.dto.chat.MessageDTO;
 import com.werun.icephone.dto.chat.SendMessageRequest;
 import com.werun.icephone.dto.chat.WsChatPacket;
@@ -22,11 +23,16 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
 
     private final WebSocketSessionManager sessionManager;
     private final ChatService chatService;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper;
 
-    public ChatWebSocketHandler(WebSocketSessionManager sessionManager, @Lazy ChatService chatService) {
+    public ChatWebSocketHandler(
+            WebSocketSessionManager sessionManager,
+            @Lazy ChatService chatService,
+            ObjectMapper objectMapper
+    ) {
         this.sessionManager = sessionManager;
         this.chatService = chatService;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -50,8 +56,10 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             return;
         }
 
+        String clientMsgId = null;
         try {
             WsChatPacket packet = objectMapper.readValue(message.getPayload(), WsChatPacket.class);
+            clientMsgId = packet.getClientMsgId();
             String action = packet.getAction();
 
             if (!StringUtils.hasText(action)) {
@@ -72,21 +80,21 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
 
                 case "READ":
                     if (StringUtils.hasText(packet.getPeerId())) {
-                        chatService.markAsRead(userId, packet.getPeerId());
+                        chatService.markAsRead(userId, packet.getPeerId(), packet.getUpToSeq());
                     }
                     break;
 
                 default:
                     log.warn("未知 WebSocket 信令 action: {}", action);
+                    sendError(session, 400, clientMsgId, "不支持的信令操作");
                     break;
             }
+        } catch (BusinessException e) {
+            log.warn("WebSocket 业务异常: sessionId={}, code={}, msg={}", session.getId(), e.getCode(), e.getMessage());
+            sendError(session, e.getCode(), clientMsgId, e.getMessage());
         } catch (Exception e) {
-            log.error("处理 WebSocket 消息异常: sessionId={}, err={}", session.getId(), e.getMessage());
-            sessionManager.sendPacket(session, WsChatPacket.builder()
-                    .event("ERROR")
-                    .message(e.getMessage())
-                    .timestamp(LocalDateTime.now().toString())
-                    .build());
+            log.error("处理 WebSocket 消息异常: sessionId={}", session.getId(), e);
+            sendError(session, 500, clientMsgId, "消息处理失败，请稍后重试");
         }
     }
 
@@ -100,15 +108,27 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                 .fileSize(packet.getFileSize())
                 .build();
 
-        MessageDTO messageDTO = chatService.sendMessage(senderId, request);
+        MessageDTO messageDTO = chatService.sendMessage(senderId, request, session.getId());
 
-        // 回复发送方 ACK 确认
+        // 回复发送端权威 ACK（携带服务端生成的 id 与会话内 seq）
         sessionManager.sendPacket(session, WsChatPacket.builder()
                 .event("ACK")
                 .clientMsgId(packet.getClientMsgId())
                 .id(messageDTO.getId())
+                .pairKey(messageDTO.getPairKey())
+                .seq(messageDTO.getSeq())
                 .status("SUCCESS")
                 .timestamp(messageDTO.getTimestamp().toString())
+                .build());
+    }
+
+    private void sendError(WebSocketSession session, int code, String clientMsgId, String message) {
+        sessionManager.sendPacket(session, WsChatPacket.builder()
+                .event("ERROR")
+                .code(code)
+                .clientMsgId(clientMsgId)
+                .message(message)
+                .timestamp(LocalDateTime.now().toString())
                 .build());
     }
 

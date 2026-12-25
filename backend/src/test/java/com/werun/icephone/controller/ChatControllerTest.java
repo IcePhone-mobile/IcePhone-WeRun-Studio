@@ -128,4 +128,50 @@ class ChatControllerTest {
                 .andExpect(jsonPath("$.data.url").exists())
                 .andExpect(jsonPath("$.data.fileName").value("test_avatar.png"));
     }
+
+    @Test
+    @DisplayName("游标历史分页、单会话增量补齐、全局补偿与水位已读接口")
+    void testCursorSyncAndWatermarkReadEndpoints() throws Exception {
+        String token = obtainToken("13800000001", "123456");
+
+        mockMvc.perform(get("/api/chat/messages/u_teacher_1?limit=2")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].seq").value(3))
+                .andExpect(jsonPath("$.data[1].seq").value(4));
+
+        mockMvc.perform(get("/api/chat/messages/u_teacher_1?beforeSeq=3&limit=2")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].seq").value(1))
+                .andExpect(jsonPath("$.data[1].seq").value(2));
+
+        mockMvc.perform(get("/api/chat/messages/u_teacher_1/sync?afterSeq=2&limit=10")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.hasMore").value(false))
+                .andExpect(jsonPath("$.data.messages.length()").value(2))
+                .andExpect(jsonPath("$.data.nextAfterSeq").value(4))
+                .andExpect(jsonPath("$.data.latestSeq").value(4));
+
+        mockMvc.perform(get("/api/chat/sync")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.serverTime").exists())
+                .andExpect(jsonPath("$.data.conversations").isArray())
+                .andExpect(jsonPath("$.data.totalUnreadCount").isNumber());
+
+        mockMvc.perform(post("/api/chat/read/u_teacher_1")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"upToSeq\":4}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200));
+    }
 }
