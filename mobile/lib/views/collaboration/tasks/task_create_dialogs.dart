@@ -16,6 +16,21 @@ String _candidateLabel(TaskCandidate candidate) {
   return '${member.name} · $department$joining';
 }
 
+String? _validateTitle(String? value, String label) {
+  final text = (value ?? '').trim();
+  if (text.isEmpty) return '请填写$label';
+  if (text.contains('\n') || text.contains('\r')) return '$label不能包含换行';
+  if (text.length > 100) return '$label不能超过 100 个字符';
+  return null;
+}
+
+String? _validateLongText(String? value, String label) {
+  final text = (value ?? '').trim();
+  if (text.isEmpty) return '请填写$label';
+  if (text.length > 1500) return '$label不能超过 1500 个字符';
+  return null;
+}
+
 Future<bool> showCreateProjectDialog(
   BuildContext context,
   TaskViewModel vm, {
@@ -192,28 +207,28 @@ class _CreateProjectDialogState extends State<_CreateProjectDialog> {
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _title,
+                  maxLength: 100,
                   decoration: taskInputDecoration('项目名称'),
                   textInputAction: TextInputAction.next,
-                  validator: (value) =>
-                      value == null || value.trim().isEmpty ? '请填写项目名称' : null,
+                  validator: (value) => _validateTitle(value, '项目名称'),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _goal,
+                  maxLength: 1500,
                   decoration: taskInputDecoration('项目目标'),
                   minLines: 2,
                   maxLines: 4,
-                  validator: (value) =>
-                      value == null || value.trim().isEmpty ? '请填写项目目标' : null,
+                  validator: (value) => _validateLongText(value, '项目目标'),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _deliverable,
+                  maxLength: 1500,
                   decoration: taskInputDecoration('交付要求'),
                   minLines: 2,
                   maxLines: 4,
-                  validator: (value) =>
-                      value == null || value.trim().isEmpty ? '请填写交付要求' : null,
+                  validator: (value) => _validateLongText(value, '交付要求'),
                 ),
                 const SizedBox(height: 12),
                 TaskDateTimeField(
@@ -444,28 +459,28 @@ class _CreateProjectTaskDialogState extends State<_CreateProjectTaskDialog> {
                 TaskDialogError(message: error),
                 TextFormField(
                   controller: _title,
+                  maxLength: 100,
                   decoration: taskInputDecoration('子任务名称'),
                   textInputAction: TextInputAction.next,
-                  validator: (value) =>
-                      value == null || value.trim().isEmpty ? '请填写子任务名称' : null,
+                  validator: (value) => _validateTitle(value, '子任务名称'),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _goal,
+                  maxLength: 1500,
                   decoration: taskInputDecoration('任务目标'),
                   minLines: 2,
                   maxLines: 4,
-                  validator: (value) =>
-                      value == null || value.trim().isEmpty ? '请填写任务目标' : null,
+                  validator: (value) => _validateLongText(value, '任务目标'),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _deliverable,
+                  maxLength: 1500,
                   decoration: taskInputDecoration('交付要求'),
                   minLines: 2,
                   maxLines: 4,
-                  validator: (value) =>
-                      value == null || value.trim().isEmpty ? '请填写交付要求' : null,
+                  validator: (value) => _validateLongText(value, '交付要求'),
                 ),
                 const SizedBox(height: 12),
                 TaskDateTimeField(
@@ -762,28 +777,28 @@ class _CreateStandaloneTaskDialogState
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _title,
+                  maxLength: 100,
                   decoration: taskInputDecoration('任务名称'),
                   textInputAction: TextInputAction.next,
-                  validator: (value) =>
-                      value == null || value.trim().isEmpty ? '请填写任务名称' : null,
+                  validator: (value) => _validateTitle(value, '任务名称'),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _goal,
+                  maxLength: 1500,
                   decoration: taskInputDecoration('任务目标'),
                   minLines: 2,
                   maxLines: 4,
-                  validator: (value) =>
-                      value == null || value.trim().isEmpty ? '请填写任务目标' : null,
+                  validator: (value) => _validateLongText(value, '任务目标'),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _deliverable,
+                  maxLength: 1500,
                   decoration: taskInputDecoration('交付要求'),
                   minLines: 2,
                   maxLines: 4,
-                  validator: (value) =>
-                      value == null || value.trim().isEmpty ? '请填写交付要求' : null,
+                  validator: (value) => _validateLongText(value, '交付要求'),
                 ),
                 const SizedBox(height: 12),
                 TaskDateTimeField(

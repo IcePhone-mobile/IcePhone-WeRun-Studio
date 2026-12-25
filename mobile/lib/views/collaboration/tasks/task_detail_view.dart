@@ -296,7 +296,8 @@ class _TaskDetailViewState extends State<TaskDetailView> {
             ),
           ],
           if (task.canDecideClaims ||
-              claims.any((claim) => claim.canDecide)) ...[
+              claims.any((claim) => claim.canDecide) ||
+              (task.viewerRole == 'MANAGER' && claims.isNotEmpty)) ...[
             if (task.canApplyClaim || myClaim != null)
               const SizedBox(height: 12),
             Text(
@@ -985,6 +986,8 @@ class _SubmissionCard extends StatelessWidget {
         return '已通过';
       case 'RETURNED':
         return '已退回';
+      case 'CLOSED':
+        return '已关闭';
       default:
         return taskStatusLabel(submission.status);
     }
@@ -1120,7 +1123,7 @@ class _SubmissionCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  '${submission.status == 'RETURNED' ? '退回原因' : '审核说明'}：'
+                  '${submission.status == 'RETURNED' ? '退回原因' : submission.status == 'CLOSED' ? '关闭说明' : '审核说明'}：'
                   '${submission.reviewComment.isEmpty ? '未填写说明' : submission.reviewComment}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: submission.status == 'RETURNED'

@@ -238,6 +238,56 @@ class TaskServiceIntegrationTest {
         assertEquals("IN_PROGRESS", started.getStatus());
         assertEquals("APPROVED", started.getClaims().stream()
                 .filter(c -> firstClaimId.equals(c.getId())).findFirst().orElseThrow().getStatus());
+
+        // 中选人提交成果后，落选申请人仍可查看本人关闭原因，但看不到他人认领和提交成果
+        TaskRequests.SubmitRequest winnerSubmit = new TaskRequests.SubmitRequest();
+        winnerSubmit.setSummary("中选人内部成果");
+        winnerSubmit.setExpectedVersion(started.getVersion());
+        taskService.submitTask(MEMBER, created.getId(), winnerSubmit);
+
+        TaskViews.TaskDetailView loserView = taskService.getTask(OTHER_MEMBER, created.getId());
+        assertNotNull(loserView.getMyClaim());
+        assertEquals("CLOSED", loserView.getMyClaim().getStatus());
+        assertThat(loserView.getMyClaim().getDecisionReason()).isNotBlank();
+        assertEquals(1, loserView.getClaims().size());
+        assertEquals(OTHER_MEMBER, loserView.getClaims().get(0).getApplicant().getId());
+        assertNull(loserView.getLatestSubmission());
+        assertThat(loserView.getSubmissions()).isEmpty();
+    }
+
+    @Test
+    void transferAndCancelClosePendingSubmissions() {
+        String due = text(LocalDateTime.now().plusDays(15));
+        TaskViews.TaskDetailView task = taskService.createStandaloneTask(TEACHER,
+                standaloneRequest("转派关闭待审提交", "WeRun", MEMBER, due));
+        TaskViews.TaskDetailView started = taskService.startTask(MEMBER, task.getId(), version(task.getVersion()));
+        TaskRequests.SubmitRequest submit = new TaskRequests.SubmitRequest();
+        submit.setSummary("待审首轮成果");
+        submit.setExpectedVersion(started.getVersion());
+        TaskViews.TaskDetailView reviewing = taskService.submitTask(MEMBER, task.getId(), submit);
+        assertEquals("PENDING", reviewing.getLatestSubmission().getStatus());
+
+        TaskRequests.TransferRequest transfer = new TaskRequests.TransferRequest();
+        transfer.setAssigneeId(LEAD);
+        transfer.setReason("人员调整转派");
+        transfer.setExpectedVersion(reviewing.getVersion());
+        TaskViews.TaskDetailView transferred = taskService.transferTask(TEACHER, task.getId(), transfer);
+        assertEquals("TODO", transferred.getStatus());
+        assertNull(transferred.getLatestSubmission());
+        assertEquals("CLOSED", transferred.getSubmissions().get(0).getStatus());
+
+        TaskViews.TaskDetailView restarted = taskService.startTask(LEAD, task.getId(), version(transferred.getVersion()));
+        TaskRequests.SubmitRequest resubmit = new TaskRequests.SubmitRequest();
+        resubmit.setSummary("新执行人待审成果");
+        resubmit.setExpectedVersion(restarted.getVersion());
+        TaskViews.TaskDetailView reviewingAgain = taskService.submitTask(LEAD, task.getId(), resubmit);
+
+        TaskRequests.ReasonRequest cancel = new TaskRequests.ReasonRequest();
+        cancel.setReason("需求变更取消");
+        cancel.setExpectedVersion(reviewingAgain.getVersion());
+        TaskViews.TaskDetailView canceled = taskService.cancelTask(TEACHER, task.getId(), cancel);
+        assertEquals("CANCELED", canceled.getStatus());
+        assertEquals("CLOSED", canceled.getSubmissions().get(1).getStatus());
     }
 
     @Test
@@ -403,6 +453,47 @@ class TaskServiceIntegrationTest {
         BusinessException reopenCanceled = assertThrows(BusinessException.class,
                 () -> taskService.reopenTask(TEACHER, task.getId(), reopen));
         assertEquals(409, reopenCanceled.getCode());
+    }
+
+    @Test
+    void taskIdempotencyReplaysSameTargetAndRejectsCrossTargetReuse() {
+        String due = text(LocalDateTime.now().plusDays(15));
+        TaskViews.ProjectDetailView projectA = taskService.createProject(
+                TEACHER, projectRequest("幂等项目 A", "WeRun", List.of(LEAD, MEMBER), due));
+        TaskViews.ProjectDetailView projectB = taskService.createProject(
+                TEACHER, projectRequest("幂等项目 B", "WeRun", List.of(LEAD, MEMBER), due));
+
+        TaskRequests.CreateProjectTaskRequest projectTaskReq =
+                projectTaskRequest("幂等子任务", "DIRECT", MEMBER, true, due);
+        projectTaskReq.setRequestId("it-shared-task-req-1");
+        TaskViews.TaskDetailView first = taskService.createProjectTask(TEACHER, projectA.getId(), projectTaskReq);
+        TaskViews.TaskDetailView replayed = taskService.createProjectTask(TEACHER, projectA.getId(), projectTaskReq);
+        assertEquals(first.getId(), replayed.getId());
+
+        BusinessException crossProject = assertThrows(BusinessException.class,
+                () -> taskService.createProjectTask(TEACHER, projectB.getId(), projectTaskReq));
+        assertEquals(409, crossProject.getCode());
+
+        TaskRequests.CreateStandaloneTaskRequest conflictingStandalone =
+                standaloneRequest("冲突独立任务", "WeRun", MEMBER, due);
+        conflictingStandalone.setRequestId("it-shared-task-req-1");
+        BusinessException crossType = assertThrows(BusinessException.class,
+                () -> taskService.createStandaloneTask(TEACHER, conflictingStandalone));
+        assertEquals(409, crossType.getCode());
+
+        TaskRequests.CreateStandaloneTaskRequest standaloneReq =
+                standaloneRequest("幂等独立任务", "WeRun", MEMBER, due);
+        standaloneReq.setRequestId("it-standalone-req-1");
+        TaskViews.TaskDetailView standaloneFirst = taskService.createStandaloneTask(TEACHER, standaloneReq);
+        TaskViews.TaskDetailView standaloneReplayed = taskService.createStandaloneTask(TEACHER, standaloneReq);
+        assertEquals(standaloneFirst.getId(), standaloneReplayed.getId());
+
+        TaskRequests.CreateProjectTaskRequest conflictingProjectTask =
+                projectTaskRequest("冲突子任务", "DIRECT", MEMBER, true, due);
+        conflictingProjectTask.setRequestId("it-standalone-req-1");
+        BusinessException reverseCrossType = assertThrows(BusinessException.class,
+                () -> taskService.createProjectTask(TEACHER, projectA.getId(), conflictingProjectTask));
+        assertEquals(409, reverseCrossType.getCode());
     }
 
     private int countOpenProjects() {
