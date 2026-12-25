@@ -34,11 +34,14 @@ DateTime? _dateTime(dynamic value) {
 }
 
 /// 后端使用组织本地时间（Asia/Shanghai 的 LocalDateTime），请求不能带设备时区偏移。
+/// 若传入的是 UTC 时间则转为东八区；日期选择器产生的本地时间保持墙钟数值不变。
 String formatTaskApiTime(DateTime value) {
-  final local = value.toLocal();
+  final wall = value.isUtc
+      ? value.add(const Duration(hours: 8))
+      : value.toLocal();
   String two(int number) => number.toString().padLeft(2, '0');
-  return '${local.year.toString().padLeft(4, '0')}-${two(local.month)}-'
-      '${two(local.day)}T${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
+  return '${wall.year.toString().padLeft(4, '0')}-${two(wall.month)}-'
+      '${two(wall.day)}T${two(wall.hour)}:${two(wall.minute)}:${two(wall.second)}';
 }
 
 String formatTaskDateTime(DateTime? value, {bool withYear = true}) {

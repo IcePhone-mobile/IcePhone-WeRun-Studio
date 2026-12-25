@@ -20,6 +20,7 @@ import com.werun.icephone.mapper.CollabTaskMapper;
 import com.werun.icephone.mapper.CollabTaskSubmissionMapper;
 import com.werun.icephone.mapper.UserMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -30,8 +31,10 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -70,6 +73,7 @@ public class TaskServiceImpl implements TaskService {
     private static final String SUBMISSION_PENDING = "PENDING";
     private static final String SUBMISSION_APPROVED = "APPROVED";
     private static final String SUBMISSION_RETURNED = "RETURNED";
+    private static final String SUBMISSION_CLOSED = "CLOSED";
     private static final String FILTER_ALL = "ALL";
     private static final String FILTER_STANDALONE = "STANDALONE";
     private static final String FILTER_PROJECT = "PROJECT";
@@ -93,13 +97,16 @@ public class TaskServiceImpl implements TaskService {
                 new LambdaQueryWrapper<CollabProjectEntity>()
                         .orderByAsc(CollabProjectEntity::getDueAt)
                         .orderByDesc(CollabProjectEntity::getCreatedAt));
+        Set<String> memberProjectIds = memberProjectIds(actor.getId());
         List<TaskViews.ProjectSummaryView> projects = allProjects.stream()
-                .filter(p -> canViewProject(actor, p))
+                .filter(p -> isManagedBy(actor, p)
+                        || Objects.equals(actor.getOrganization(), p.getScope())
+                        || memberProjectIds.contains(p.getId()))
                 .sorted(Comparator
                         .comparing((CollabProjectEntity p) -> Boolean.TRUE.equals(p.getClosed()))
                         .thenComparing(CollabProjectEntity::getDueAt)
                         .thenComparing(CollabProjectEntity::getCreatedAt, Comparator.reverseOrder()))
-                .map(p -> toProjectSummary(actor, p))
+                .map(p -> toProjectSummary(actor, p, memberProjectIds.contains(p.getId())))
                 .collect(Collectors.toList());
 
         List<CollabTaskEntity> standalone = taskMapper.selectList(
@@ -110,8 +117,10 @@ public class TaskServiceImpl implements TaskService {
                 .stream()
                 .filter(t -> canManageScope(actor, t.getScope()) || Objects.equals(actor.getId(), t.getAssigneeId()))
                 .collect(Collectors.toList());
+        Map<String, UserEntity> users = loadUsersMap(standalone.stream()
+                .map(CollabTaskEntity::getAssigneeId).collect(Collectors.toSet()));
         List<TaskViews.TaskSummaryView> standaloneViews = standalone.stream()
-                .map(t -> toTaskSummary(t, null, Collections.emptyMap(), now))
+                .map(t -> toTaskSummary(t, null, Collections.emptyMap(), users, now))
                 .collect(Collectors.toList());
         return TaskViews.WorkspaceView.builder()
                 .serverNow(now)
@@ -190,11 +199,9 @@ public class TaskServiceImpl implements TaskService {
         }
         String requestId = normalizeRequestId(request.getRequestId());
         if (requestId != null) {
-            CollabProjectEntity existing = projectMapper.selectOne(new LambdaQueryWrapper<CollabProjectEntity>()
-                    .eq(CollabProjectEntity::getCreatedBy, actor.getId())
-                    .eq(CollabProjectEntity::getClientRequestId, requestId));
+            TaskViews.ProjectDetailView existing = replayExistingProject(actor, requestId);
             if (existing != null) {
-                return buildProjectDetail(actor, existing, now());
+                return existing;
             }
         }
         LocalDateTime now = now();
@@ -235,7 +242,16 @@ public class TaskServiceImpl implements TaskService {
                 .createdAt(now)
                 .updatedAt(now)
                 .build();
-        projectMapper.insert(project);
+        try {
+            projectMapper.insert(project);
+        } catch (DuplicateKeyException e) {
+            // 并发重复提交：唯一索引兜底，回放先落库的项目
+            TaskViews.ProjectDetailView existing = requestId == null ? null : replayExistingProject(actor, requestId);
+            if (existing != null) {
+                return existing;
+            }
+            throw e;
+        }
         for (UserEntity participant : participants) {
             insertProjectMember(project.getId(), participant.getId(), actor.getId(), now);
         }
@@ -249,18 +265,16 @@ public class TaskServiceImpl implements TaskService {
     public TaskViews.TaskDetailView createProjectTask(String actorId, String projectId,
                                                        TaskRequests.CreateProjectTaskRequest request) {
         UserEntity actor = requireActor(actorId);
-        CollabProjectEntity project = projectMapper.lockById(projectId);
+        CollabProjectEntity project = projectMapper.lockById(StringUtils.hasText(projectId) ? projectId.trim() : projectId);
         if (project == null) {
             throw new BusinessException(404, "项目不存在");
         }
         requireProjectManager(actor, project);
         String requestId = normalizeRequestId(request.getRequestId());
         if (requestId != null) {
-            CollabTaskEntity existing = taskMapper.selectOne(new LambdaQueryWrapper<CollabTaskEntity>()
-                    .eq(CollabTaskEntity::getCreatedBy, actor.getId())
-                    .eq(CollabTaskEntity::getClientRequestId, requestId));
+            TaskViews.TaskDetailView existing = replayExistingTask(actor, requestId, project.getId());
             if (existing != null) {
-                return buildTaskDetail(actor, existing, now());
+                return existing;
             }
         }
         requireProjectOpen(project);
@@ -306,7 +320,16 @@ public class TaskServiceImpl implements TaskService {
                 .createdAt(now)
                 .updatedAt(now)
                 .build();
-        taskMapper.insert(task);
+        try {
+            taskMapper.insert(task);
+        } catch (DuplicateKeyException e) {
+            // 并发重复提交：唯一索引兜底，回放先落库的任务并校验所属项目一致
+            TaskViews.TaskDetailView existing = requestId == null ? null : replayExistingTask(actor, requestId, project.getId());
+            if (existing != null) {
+                return existing;
+            }
+            throw e;
+        }
         logEvent(task.getId(), project.getId(), "TASK_CREATED", actor.getId(), null, status,
                 null, assigneeId, MODE_CLAIM.equals(mode) ? "开放认领" : "直接指派", now);
         return buildTaskDetail(actor, task, now);
@@ -321,11 +344,9 @@ public class TaskServiceImpl implements TaskService {
         }
         String requestId = normalizeRequestId(request.getRequestId());
         if (requestId != null) {
-            CollabTaskEntity existing = taskMapper.selectOne(new LambdaQueryWrapper<CollabTaskEntity>()
-                    .eq(CollabTaskEntity::getCreatedBy, actor.getId())
-                    .eq(CollabTaskEntity::getClientRequestId, requestId));
+            TaskViews.TaskDetailView existing = replayExistingTask(actor, requestId, null);
             if (existing != null) {
-                return buildTaskDetail(actor, existing, now());
+                return existing;
             }
         }
         LocalDateTime now = now();
@@ -370,7 +391,16 @@ public class TaskServiceImpl implements TaskService {
                 .createdAt(now)
                 .updatedAt(now)
                 .build();
-        taskMapper.insert(task);
+        try {
+            taskMapper.insert(task);
+        } catch (DuplicateKeyException e) {
+            // 并发重复提交：唯一索引兜底，回放先落库的独立任务并校验未绑定项目
+            TaskViews.TaskDetailView existing = requestId == null ? null : replayExistingTask(actor, requestId, null);
+            if (existing != null) {
+                return existing;
+            }
+            throw e;
+        }
         logEvent(task.getId(), null, "TASK_CREATED", actor.getId(), null, TODO,
                 null, assignee.getId(), "独立任务", now);
         return buildTaskDetail(actor, task, now);
@@ -421,6 +451,7 @@ public class TaskServiceImpl implements TaskService {
             taskMapper.updateById(task);
             logEvent(task.getId(), project.getId(), "TASK_AUTO_CANCELED", actor.getId(), previousStatus, CANCELED,
                     null, null, cancelReason, now);
+            closePendingSubmissions(task.getId(), actor.getId(), now, cancelReason);
             closePendingClaims(task, actor.getId(), now, "项目已结项，认领申请自动关闭", project.getId());
         }
         logEvent(null, project.getId(), "PROJECT_CLOSED", actor.getId(), "OPEN", "CLOSED",
@@ -612,6 +643,7 @@ public class TaskServiceImpl implements TaskService {
         task.setCompletedAt(null);
         bumpTask(task, now);
         taskMapper.updateById(task);
+        closePendingSubmissions(task.getId(), actor.getId(), now, "任务已转派，原待审提交自动关闭");
         logEvent(task.getId(), task.getProjectId(), "TASK_TRANSFERRED", actor.getId(), previousStatus, TODO,
                 oldAssignee, newAssignee.getId(), reason, now);
         return buildTaskDetail(actor, task, now);
@@ -636,6 +668,7 @@ public class TaskServiceImpl implements TaskService {
         task.setCancelReason(reason);
         bumpTask(task, now);
         taskMapper.updateById(task);
+        closePendingSubmissions(task.getId(), actor.getId(), now, "任务已取消，待审提交自动关闭");
         closePendingClaims(task, actor.getId(), now, "任务已取消，认领申请自动关闭", task.getProjectId());
         logEvent(task.getId(), task.getProjectId(), "TASK_CANCELED", actor.getId(), previous, CANCELED,
                 null, null, reason, now);
@@ -915,9 +948,11 @@ public class TaskServiceImpl implements TaskService {
                 projectTitles.put(p.getId(), p.getTitle());
             }
         }
+        Map<String, UserEntity> users = loadUsersMap(valid.stream()
+                .map(CollabTaskEntity::getAssigneeId).collect(Collectors.toSet()));
         List<TaskViews.TaskSummaryView> items = valid.stream()
                 .map(t -> toTaskSummary(t, t.getProjectId() == null ? null : projectTitles.get(t.getProjectId()),
-                        Collections.emptyMap(), now))
+                        Collections.emptyMap(), users, now))
                 .collect(Collectors.toList());
 
         int unassigned = 0;
@@ -1005,8 +1040,6 @@ public class TaskServiceImpl implements TaskService {
                         .eq(CollabProjectMemberEntity::getProjectId, project.getId())
                         .orderByAsc(CollabProjectMemberEntity::getCreatedAt)
                         .orderByAsc(CollabProjectMemberEntity::getUserId));
-        List<TaskViews.MemberView> participants = memberRows.stream().map(m -> member(m.getUserId()))
-                .collect(Collectors.toList());
         List<CollabTaskEntity> allTasks = projectTasks(project.getId());
         List<CollabTaskEntity> visibleTasks;
         if (manager) {
@@ -1018,6 +1051,20 @@ public class TaskServiceImpl implements TaskService {
                             && MODE_CLAIM.equals(t.getAssignmentMode())))
                     .collect(Collectors.toList());
         }
+        List<CollabTaskEventEntity> eventRows = manager
+                ? eventMapper.selectList(new LambdaQueryWrapper<CollabTaskEventEntity>()
+                .eq(CollabTaskEventEntity::getProjectId, project.getId())
+                .orderByAsc(CollabTaskEventEntity::getCreatedAt)
+                .orderByAsc(CollabTaskEventEntity::getId))
+                : Collections.emptyList();
+        Set<String> userIds = new HashSet<>();
+        memberRows.forEach(m -> userIds.add(m.getUserId()));
+        visibleTasks.forEach(t -> userIds.add(t.getAssigneeId()));
+        eventRows.forEach(e -> userIds.add(e.getActorId()));
+        Map<String, UserEntity> users = loadUsersMap(userIds);
+        List<TaskViews.MemberView> participants = memberRows.stream()
+                .map(m -> member(m.getUserId(), users))
+                .collect(Collectors.toList());
         Map<String, String> myClaimStatuses = new LinkedHashMap<>();
         for (CollabTaskClaimEntity claim : claimMapper.selectList(new LambdaQueryWrapper<CollabTaskClaimEntity>()
                 .eq(CollabTaskClaimEntity::getApplicantId, actor.getId())
@@ -1026,7 +1073,7 @@ public class TaskServiceImpl implements TaskService {
             myClaimStatuses.put(claim.getTaskId(), claim.getStatus());
         }
         List<TaskViews.TaskSummaryView> taskViews = visibleTasks.stream()
-                .map(t -> toTaskSummary(t, project.getTitle(), myClaimStatuses, now))
+                .map(t -> toTaskSummary(t, project.getTitle(), myClaimStatuses, users, now))
                 .collect(Collectors.toList());
         List<CollabTaskEntity> progressTasks = manager ? allTasks : allTasks.stream()
                 .filter(t -> Objects.equals(actor.getId(), t.getAssigneeId())).collect(Collectors.toList());
@@ -1044,12 +1091,7 @@ public class TaskServiceImpl implements TaskService {
                 allowed.add("CLOSE_PROJECT");
             }
         }
-        List<TaskViews.EventView> events = manager
-                ? events(eventMapper.selectList(new LambdaQueryWrapper<CollabTaskEventEntity>()
-                .eq(CollabTaskEventEntity::getProjectId, project.getId())
-                .orderByAsc(CollabTaskEventEntity::getCreatedAt)
-                .orderByAsc(CollabTaskEventEntity::getId)))
-                : Collections.emptyList();
+        List<TaskViews.EventView> events = events(eventRows, users);
         return builder.participants(participants).tasks(taskViews).progress(progress)
                 .canClose(canClose).closeBlockers(blockers).allowedActions(allowed).events(events).build();
     }
@@ -1062,9 +1104,6 @@ public class TaskServiceImpl implements TaskService {
         boolean openClaim = project != null && !projectClosed && MODE_CLAIM.equals(task.getAssignmentMode())
                 && UNASSIGNED.equals(task.getStatus()) && task.getAssigneeId() == null;
         boolean claimAreaVisible = openClaim && !manager && isProjectMember(task.getProjectId(), actor.getId());
-        if (!manager && !assignee && !claimAreaVisible) {
-            throw new BusinessException(403, "无权查看该任务");
-        }
         List<CollabTaskClaimEntity> allClaims = claimMapper.selectList(new LambdaQueryWrapper<CollabTaskClaimEntity>()
                 .eq(CollabTaskClaimEntity::getTaskId, task.getId())
                 .orderByAsc(CollabTaskClaimEntity::getAppliedAt)
@@ -1076,6 +1115,38 @@ public class TaskServiceImpl implements TaskService {
                 break;
             }
         }
+        // 允许曾申请认领的成员继续查看自己的拒绝/关闭原因，但不暴露执行人的提交成果
+        if (!manager && !assignee && !claimAreaVisible && myClaimEntity == null) {
+            throw new BusinessException(403, "无权查看该任务");
+        }
+        boolean canViewSubmissions = manager || assignee;
+        List<CollabTaskSubmissionEntity> submissionRows = canViewSubmissions
+                ? submissionMapper.selectList(new LambdaQueryWrapper<CollabTaskSubmissionEntity>()
+                        .eq(CollabTaskSubmissionEntity::getTaskId, task.getId())
+                        .orderByAsc(CollabTaskSubmissionEntity::getRoundNo))
+                : Collections.emptyList();
+        List<CollabTaskEventEntity> eventRows = manager
+                ? eventMapper.selectList(new LambdaQueryWrapper<CollabTaskEventEntity>()
+                        .eq(CollabTaskEventEntity::getTaskId, task.getId())
+                        .orderByAsc(CollabTaskEventEntity::getCreatedAt)
+                        .orderByAsc(CollabTaskEventEntity::getId))
+                : Collections.emptyList();
+        Set<String> userIds = new HashSet<>();
+        userIds.add(task.getAssigneeId());
+        userIds.add(task.getCreatedBy());
+        for (CollabTaskClaimEntity c : allClaims) {
+            if (manager || Objects.equals(c.getApplicantId(), actor.getId())) {
+                userIds.add(c.getApplicantId());
+                userIds.add(c.getDecidedBy());
+            }
+        }
+        for (CollabTaskSubmissionEntity s : submissionRows) {
+            userIds.add(s.getSubmitterId());
+            userIds.add(s.getReviewerId());
+        }
+        eventRows.forEach(e -> userIds.add(e.getActorId()));
+        Map<String, UserEntity> users = loadUsersMap(userIds);
+
         List<TaskViews.ClaimView> claimViews = new ArrayList<>();
         boolean hasDecidable = false;
         for (CollabTaskClaimEntity c : allClaims) {
@@ -1083,20 +1154,18 @@ public class TaskServiceImpl implements TaskService {
                 continue;
             }
             boolean canDecide = manager && !projectClosed && openClaim
-                    && canManageClaimDecision(actor, task, project, c);
+                    && canManageClaimDecision(actor, task, project, c, users);
             if (canDecide) {
                 hasDecidable = true;
             }
-            claimViews.add(toClaimView(c, actor, canDecide));
+            claimViews.add(toClaimView(c, users, canDecide));
         }
-        List<CollabTaskSubmissionEntity> submissionRows = submissionMapper.selectList(
-                new LambdaQueryWrapper<CollabTaskSubmissionEntity>()
-                        .eq(CollabTaskSubmissionEntity::getTaskId, task.getId())
-                        .orderByAsc(CollabTaskSubmissionEntity::getRoundNo));
-        List<TaskViews.SubmissionView> submissions = submissionRows.stream().map(this::toSubmissionView)
+        List<TaskViews.SubmissionView> submissions = submissionRows.stream()
+                .map(s -> toSubmissionView(s, users))
                 .collect(Collectors.toList());
-        boolean showsCurrentSubmission = REVIEW.equals(task.getStatus()) || RETURNED.equals(task.getStatus())
-                || DONE.equals(task.getStatus());
+        boolean showsCurrentSubmission = canViewSubmissions
+                && (REVIEW.equals(task.getStatus()) || RETURNED.equals(task.getStatus())
+                || DONE.equals(task.getStatus()));
         TaskViews.SubmissionView latest = showsCurrentSubmission && !submissions.isEmpty()
                 ? submissions.get(submissions.size() - 1) : null;
         boolean canApply = !manager && canApplyClaim(actor, task, project, myClaimEntity);
@@ -1130,12 +1199,7 @@ public class TaskServiceImpl implements TaskService {
                 }
             }
         }
-        List<TaskViews.EventView> events = manager
-                ? events(eventMapper.selectList(new LambdaQueryWrapper<CollabTaskEventEntity>()
-                .eq(CollabTaskEventEntity::getTaskId, task.getId())
-                .orderByAsc(CollabTaskEventEntity::getCreatedAt)
-                .orderByAsc(CollabTaskEventEntity::getId)))
-                : Collections.emptyList();
+        List<TaskViews.EventView> events = events(eventRows, users);
         return TaskViews.TaskDetailView.builder()
                 .id(task.getId())
                 .title(task.getTitle())
@@ -1148,8 +1212,8 @@ public class TaskServiceImpl implements TaskService {
                 .deliverable(task.getDeliverable())
                 .dueAt(task.getDueAt())
                 .requiredForClose(Boolean.TRUE.equals(task.getRequiredForClose()))
-                .assignee(task.getAssigneeId() == null ? null : member(task.getAssigneeId()))
-                .createdBy(member(task.getCreatedBy()))
+                .assignee(task.getAssigneeId() == null ? null : member(task.getAssigneeId(), users))
+                .createdBy(member(task.getCreatedBy(), users))
                 .createdAt(task.getCreatedAt())
                 .updatedAt(task.getUpdatedAt())
                 .completedAt(task.getCompletedAt())
@@ -1163,7 +1227,7 @@ public class TaskServiceImpl implements TaskService {
                 .allowedActions(allowed)
                 .canApplyClaim(canApply)
                 .canDecideClaims(hasDecidable)
-                .myClaim(!manager && myClaimEntity != null ? toClaimView(myClaimEntity, actor, false) : null)
+                .myClaim(!manager && myClaimEntity != null ? toClaimView(myClaimEntity, users, false) : null)
                 .claims(claimViews)
                 .latestSubmission(latest)
                 .submissions(submissions)
@@ -1171,20 +1235,21 @@ public class TaskServiceImpl implements TaskService {
                 .build();
     }
 
-    private TaskViews.ProjectSummaryView toProjectSummary(UserEntity actor, CollabProjectEntity p) {
+    private TaskViews.ProjectSummaryView toProjectSummary(UserEntity actor, CollabProjectEntity p, boolean isParticipant) {
         return TaskViews.ProjectSummaryView.builder()
                 .id(p.getId()).title(p.getTitle()).scope(p.getScope())
                 .status(Boolean.TRUE.equals(p.getClosed()) ? "CLOSED" : "OPEN")
                 .closed(Boolean.TRUE.equals(p.getClosed())).closedAt(p.getClosedAt())
                 .dueAt(p.getDueAt()).createdAt(p.getCreatedAt())
                 .canManage(isManagedBy(actor, p))
-                .isParticipant(isProjectMember(p.getId(), actor.getId()))
+                .isParticipant(isParticipant)
                 .build();
     }
 
     private TaskViews.TaskSummaryView toTaskSummary(CollabTaskEntity t, String projectTitle,
-                                                    Map<String, String> myClaimStatuses, LocalDateTime now) {
-        UserEntity assignee = t.getAssigneeId() == null ? null : userMapper.selectById(t.getAssigneeId());
+                                                    Map<String, String> myClaimStatuses,
+                                                    Map<String, UserEntity> users, LocalDateTime now) {
+        UserEntity assignee = t.getAssigneeId() == null ? null : users.get(t.getAssigneeId());
         return TaskViews.TaskSummaryView.builder()
                 .id(t.getId()).title(t.getTitle()).projectId(t.getProjectId()).projectTitle(projectTitle)
                 .scope(t.getScope()).status(t.getStatus()).assignmentMode(t.getAssignmentMode()).dueAt(t.getDueAt())
@@ -1198,9 +1263,9 @@ public class TaskServiceImpl implements TaskService {
                 .build();
     }
 
-    private TaskViews.SubmissionView toSubmissionView(CollabTaskSubmissionEntity s) {
-        UserEntity submitter = s.getSubmitterId() == null ? null : userMapper.selectById(s.getSubmitterId());
-        UserEntity reviewer = s.getReviewerId() == null ? null : userMapper.selectById(s.getReviewerId());
+    private TaskViews.SubmissionView toSubmissionView(CollabTaskSubmissionEntity s, Map<String, UserEntity> users) {
+        UserEntity submitter = s.getSubmitterId() == null ? null : users.get(s.getSubmitterId());
+        UserEntity reviewer = s.getReviewerId() == null ? null : users.get(s.getReviewerId());
         return TaskViews.SubmissionView.builder()
                 .id(s.getId()).taskId(s.getTaskId()).roundNo(s.getRoundNo())
                 .submitterId(s.getSubmitterId()).submitterName(submitter == null ? null : submitter.getName())
@@ -1210,9 +1275,9 @@ public class TaskServiceImpl implements TaskService {
                 .build();
     }
 
-    private TaskViews.ClaimView toClaimView(CollabTaskClaimEntity c, UserEntity viewer, boolean canDecide) {
-        UserEntity applicant = userMapper.selectById(c.getApplicantId());
-        UserEntity decider = c.getDecidedBy() == null ? null : userMapper.selectById(c.getDecidedBy());
+    private TaskViews.ClaimView toClaimView(CollabTaskClaimEntity c, Map<String, UserEntity> users, boolean canDecide) {
+        UserEntity applicant = c.getApplicantId() == null ? null : users.get(c.getApplicantId());
+        UserEntity decider = c.getDecidedBy() == null ? null : users.get(c.getDecidedBy());
         return TaskViews.ClaimView.builder()
                 .id(c.getId()).taskId(c.getTaskId())
                 .applicant(applicant == null ? null : toMember(applicant))
@@ -1222,10 +1287,10 @@ public class TaskServiceImpl implements TaskService {
                 .build();
     }
 
-    private List<TaskViews.EventView> events(List<CollabTaskEventEntity> rows) {
+    private List<TaskViews.EventView> events(List<CollabTaskEventEntity> rows, Map<String, UserEntity> users) {
         return rows.stream().map(e -> TaskViews.EventView.builder()
                         .id(e.getId()).taskId(e.getTaskId()).projectId(e.getProjectId()).eventType(e.getEventType())
-                        .actor(e.getActorId() == null ? null : member(e.getActorId()))
+                        .actor(e.getActorId() == null ? null : member(e.getActorId(), users))
                         .fromStatus(e.getFromStatus()).toStatus(e.getToStatus())
                         .fromValue(e.getFromValue()).toValue(e.getToValue()).reason(e.getReason())
                         .createdAt(e.getCreatedAt()).build())
@@ -1407,13 +1472,20 @@ public class TaskServiceImpl implements TaskService {
 
     private boolean canManageClaimDecision(UserEntity actor, CollabTaskEntity task, CollabProjectEntity project,
                                            CollabTaskClaimEntity claim) {
+        return canManageClaimDecision(actor, task, project, claim, null);
+    }
+
+    private boolean canManageClaimDecision(UserEntity actor, CollabTaskEntity task, CollabProjectEntity project,
+                                           CollabTaskClaimEntity claim, Map<String, UserEntity> users) {
         if (claim == null || project == null || task == null || !Objects.equals(claim.getTaskId(), task.getId())) {
             return false;
         }
         if (!isManagedBy(actor, project)) {
             return false;
         }
-        UserEntity applicant = userMapper.selectById(claim.getApplicantId());
+        UserEntity applicant = users != null
+                ? users.get(claim.getApplicantId())
+                : userMapper.selectById(claim.getApplicantId());
         if (applicant == null || !isProjectMember(project.getId(), applicant.getId())) {
             return false;
         }
@@ -1440,7 +1512,27 @@ public class TaskServiceImpl implements TaskService {
                 .eq(CollabTaskClaimEntity::getApplicantId, actor.getId())) == 0;
     }
 
-    // ------------------------------------------------------------------ 数据读写辅助
+    // ------------------------------------------------------------------ 幂等回放与数据读写辅助
+
+    private TaskViews.ProjectDetailView replayExistingProject(UserEntity actor, String requestId) {
+        CollabProjectEntity existing = projectMapper.selectOne(new LambdaQueryWrapper<CollabProjectEntity>()
+                .eq(CollabProjectEntity::getCreatedBy, actor.getId())
+                .eq(CollabProjectEntity::getClientRequestId, requestId));
+        return existing == null ? null : buildProjectDetail(actor, existing, now());
+    }
+
+    private TaskViews.TaskDetailView replayExistingTask(UserEntity actor, String requestId, String expectedProjectId) {
+        CollabTaskEntity existing = taskMapper.selectOne(new LambdaQueryWrapper<CollabTaskEntity>()
+                .eq(CollabTaskEntity::getCreatedBy, actor.getId())
+                .eq(CollabTaskEntity::getClientRequestId, requestId));
+        if (existing == null) {
+            return null;
+        }
+        if (!Objects.equals(existing.getProjectId(), expectedProjectId)) {
+            throw new BusinessException(409, "请求标识已被其他任务使用，请勿重复使用");
+        }
+        return buildTaskDetail(actor, existing, now());
+    }
 
     private CollabProjectEntity requireProject(String projectId) {
         CollabProjectEntity project = StringUtils.hasText(projectId) ? projectMapper.selectById(projectId.trim()) : null;
@@ -1505,6 +1597,20 @@ public class TaskServiceImpl implements TaskService {
                 .projectId(projectId).userId(userId).addedBy(addedBy).createdAt(now).build());
     }
 
+    private void closePendingSubmissions(String taskId, String actorId, LocalDateTime now, String comment) {
+        List<CollabTaskSubmissionEntity> pending = submissionMapper.selectList(
+                new LambdaQueryWrapper<CollabTaskSubmissionEntity>()
+                        .eq(CollabTaskSubmissionEntity::getTaskId, taskId)
+                        .eq(CollabTaskSubmissionEntity::getStatus, SUBMISSION_PENDING));
+        for (CollabTaskSubmissionEntity submission : pending) {
+            submission.setStatus(SUBMISSION_CLOSED);
+            submission.setReviewerId(actorId);
+            submission.setReviewComment(comment);
+            submission.setReviewedAt(now);
+            submissionMapper.updateById(submission);
+        }
+    }
+
     private void closePendingClaims(CollabTaskEntity task, String actorId, LocalDateTime now,
                                     String reason, String projectId) {
         List<CollabTaskClaimEntity> pending = claimMapper.selectList(new LambdaQueryWrapper<CollabTaskClaimEntity>()
@@ -1557,6 +1663,42 @@ public class TaskServiceImpl implements TaskService {
     private boolean isOverdueDone(CollabTaskEntity task) {
         return DONE.equals(task.getStatus()) && task.getCompletedAt() != null && task.getDueAt() != null
                 && task.getCompletedAt().isAfter(task.getDueAt());
+    }
+
+    private Set<String> memberProjectIds(String userId) {
+        if (!StringUtils.hasText(userId)) {
+            return Collections.emptySet();
+        }
+        return projectMemberMapper.selectList(new LambdaQueryWrapper<CollabProjectMemberEntity>()
+                        .eq(CollabProjectMemberEntity::getUserId, userId))
+                .stream()
+                .map(CollabProjectMemberEntity::getProjectId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+    }
+
+    private Map<String, UserEntity> loadUsersMap(Collection<String> rawIds) {
+        if (rawIds == null || rawIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Set<String> ids = rawIds.stream().filter(StringUtils::hasText).collect(Collectors.toSet());
+        if (ids.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return userMapper.selectBatchIds(ids).stream()
+                .collect(Collectors.toMap(UserEntity::getId, Function.identity(), (a, b) -> a));
+    }
+
+    private TaskViews.MemberView member(String userId, Map<String, UserEntity> users) {
+        if (userId == null) {
+            return null;
+        }
+        UserEntity user = users.get(userId);
+        if (user != null) {
+            return toMember(user);
+        }
+        return TaskViews.MemberView.builder().id(userId).name("未知成员").role("STUDENT")
+                .department("未知部门").organization(null).departmentLead(false).build();
     }
 
     private TaskViews.MemberView member(String userId) {

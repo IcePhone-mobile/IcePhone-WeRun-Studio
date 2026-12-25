@@ -4,6 +4,7 @@ import 'package:icephone_mobile/core/theme/app_theme.dart';
 import 'package:icephone_mobile/data/mock/mock_auth_repository.dart';
 import 'package:icephone_mobile/data/mock/mock_data.dart';
 import 'package:icephone_mobile/data/mock/mock_task_repository.dart';
+import 'package:icephone_mobile/data/models/task_models.dart';
 import 'package:icephone_mobile/data/models/user_model.dart';
 import 'package:icephone_mobile/data/repositories/task_repository.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
@@ -76,6 +77,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('任务统计'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  test('formatTaskApiTime converts UTC to UTC+8 and keeps local wall time', () {
+    expect(
+      formatTaskApiTime(DateTime.utc(2026, 12, 25, 10, 30, 0)),
+      '2026-12-25T18:30:00',
+    );
+    expect(
+      formatTaskApiTime(DateTime(2026, 12, 25, 18, 30, 0)),
+      '2026-12-25T18:30:00',
+    );
   });
 }
 

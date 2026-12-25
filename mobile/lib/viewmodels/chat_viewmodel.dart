@@ -170,8 +170,9 @@ class ChatViewModel extends ChangeNotifier {
   /// 该会话是否开启消息免打扰
   bool isMuted(String partnerId) => _conversationFlags[partnerId]?.isMuted ?? false;
 
-  int get totalUnreadCount =>
-      _recentConversations.fold(0, (sum, c) => sum + c.unreadCount);
+  int get totalUnreadCount => _recentConversations
+      .where((c) => !isMuted(c.partner.id))
+      .fold(0, (sum, c) => sum + c.unreadCount);
 
   @override
   void dispose() {
@@ -183,7 +184,8 @@ class ChatViewModel extends ChangeNotifier {
   }
 
   /// 彻底清空所有用户私有缓存（退出登录、会话过期、或切换账号时调用）
-  void clearSession({bool notify = true}) {
+  void clearSession({bool notify = true, bool? clearPendingOpen}) {
+    final shouldClearPending = clearPendingOpen ?? (_syncedUserId != null);
     stopRealtimeSync();
     _activeChatTimer?.cancel();
     _activeChatTimer = null;
@@ -192,9 +194,11 @@ class ChatViewModel extends ChangeNotifier {
     _messages = [];
     _conversationFlags.clear();
     _activePartnerId = null;
-    // 注意：不清 _pendingOpenPartnerId。通知冷启动时用户往往尚未完成会话恢复，
-    // 此时清空会导致点击通知后无法直达目标会话；
-    // 该值由 MainShellView 打开会话时消费一次，不会长期残留。
+    // 仅冷启动尚未绑定用户时保留 _pendingOpenPartnerId，避免登录恢复前丢失目标会话；
+    // 主动退出、会话过期或切换账号时清空，防止跨账号残留。
+    if (shouldClearPending) {
+      _pendingOpenPartnerId = null;
+    }
     _isLoadingRecent = false;
     _isLoadingContacts = false;
     _isRefreshingContacts = false;

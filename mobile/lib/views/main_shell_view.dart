@@ -37,30 +37,44 @@ class _MainShellViewState extends State<MainShellView> {
       final chatVm = context.read<ChatViewModel>();
       // 登录进入主界面后再申请通知权限，并消费冷启动时点击通知带来的会话
       chatVm.requestNotificationPermission();
-      _openConversationFromNotification(chatVm.takePendingOpenPartnerId());
+      _openConversationFromNotification();
     });
   }
 
   /// 从系统通知进入对应会话：切到消息页并打开该单聊
-  Future<void> _openConversationFromNotification(String? partnerId) async {
-    if (partnerId == null || !mounted) return;
+  Future<void> _openConversationFromNotification() async {
+    if (!mounted) return;
     final chatVm = context.read<ChatViewModel>();
-    // 先消费掉待打开标记，避免重复跳转
-    if (chatVm.takePendingOpenPartnerId() == null) return;
+    // 只消费一次待打开标记，避免冷启动或 rebuild 期间重复跳转/丢失目标
+    final partnerId = chatVm.takePendingOpenPartnerId();
+    if (partnerId == null || partnerId.isEmpty) return;
+
+    // 已经处于目标会话页时不重复压栈
+    if (chatVm.activePartnerId == partnerId) return;
+
+    // 冷启动时子页尚未绑定 _syncedUserId，先确保同步已启动再解析联系人资料
+    final currentUserId = context.read<AuthViewModel>().currentUser?.id;
+    if (currentUserId != null) {
+      chatVm.startRealtimeSync(currentUserId, periodic: true);
+    }
+
+    final partner = await chatVm.resolvePartner(partnerId);
+    if (!mounted || partner == null) return;
+
+    // 若从通知切到另一会话，先回到根壳层再打开，避免聊天页/子页多层堆叠
+    final navigator = Navigator.of(context);
+    navigator.popUntil((route) => route.isFirst);
+    if (!mounted) return;
 
     setState(() {
       _previous = _current;
       _current = _Destination.chat;
     });
 
-    final partner = await chatVm.resolvePartner(partnerId);
-    if (!mounted || partner == null) return;
-
-    await Navigator.of(context).push(
+    await navigator.push(
       MaterialPageRoute(builder: (_) => ChatDetailView(partner: partner)),
     );
     if (!mounted) return;
-    final currentUserId = context.read<AuthViewModel>().currentUser?.id;
     if (currentUserId != null) {
       chatVm.startRealtimeSync(currentUserId, periodic: true);
     }
@@ -78,7 +92,7 @@ class _MainShellViewState extends State<MainShellView> {
     );
     if (pendingPartnerId != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _openConversationFromNotification(pendingPartnerId);
+        if (mounted) _openConversationFromNotification();
       });
     }
 

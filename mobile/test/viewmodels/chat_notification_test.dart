@@ -22,7 +22,9 @@ class _FakeChatRepository implements IChatRepository {
   @override
   Future<List<ConversationModel>> getRecentConversations(
     String currentUserId,
-  ) async => [];
+  ) async => recentConversations;
+
+  List<ConversationModel> recentConversations = [];
 
   @override
   Future<List<UserModel>> getAllContacts(String currentUserId) async =>
@@ -59,9 +61,13 @@ class _FakeChatRepository implements IChatRepository {
 }
 
 class _FakeNotificationService implements IChatNotificationService {
-  _FakeNotificationService({this.foreground = false});
+  _FakeNotificationService({
+    this.foreground = false,
+    String? pendingOpenPartnerId,
+  }) : _pending = pendingOpenPartnerId;
 
   bool foreground;
+  String? _pending;
   final List<Map<String, String>> shown = [];
   final List<String> cancelled = [];
   final StreamController<String> _openController =
@@ -77,7 +83,11 @@ class _FakeNotificationService implements IChatNotificationService {
   Future<void> initialize() async {}
 
   @override
-  String? takePendingOpenPartnerId() => null;
+  String? takePendingOpenPartnerId() {
+    final value = _pending;
+    _pending = null;
+    return value;
+  }
 
   @override
   Future<void> requestPermission() async {}
@@ -169,12 +179,24 @@ void main() {
       expect(notifications.shown, isEmpty);
     });
 
-    test('免打扰会话完全静默，不弹通知', () async {
+    test('免打扰会话完全静默，不弹通知且不计入底部未读红点', () async {
+      repo.recentConversations = [
+        ConversationModel(
+          id: 'conv_u2',
+          partner: _partner,
+          unreadCount: 3,
+          updatedAt: DateTime.now(),
+        ),
+      ];
+      await viewModel.loadConversations(_currentUserId, silent: true);
+      expect(viewModel.totalUnreadCount, 3);
+
       await viewModel.setConversationMuted(
         _currentUserId,
         _partner.id,
         true,
       );
+      expect(viewModel.totalUnreadCount, 0);
 
       repo.emit(_incoming());
       await _settle();
@@ -213,6 +235,35 @@ void main() {
       expect(viewModel.pendingOpenPartnerId, _partner.id);
       expect(viewModel.takePendingOpenPartnerId(), _partner.id);
       expect(viewModel.pendingOpenPartnerId, isNull);
+    });
+
+    test('已绑定账号后清理会话会清除待打开通知，防止跨账号残留', () async {
+      notifications._openController.add(_partner.id);
+      await _settle();
+      expect(viewModel.pendingOpenPartnerId, _partner.id);
+
+      viewModel.clearSession(notify: false);
+      expect(viewModel.pendingOpenPartnerId, isNull);
+    });
+  });
+
+  group('冷启动待打开通知会话隔离', () {
+    test('未绑定账号时的初始化清理会保留冷启动通知目标', () {
+      final repo = _FakeChatRepository()..contacts = const [_partner];
+      final notifications = _FakeNotificationService(
+        pendingOpenPartnerId: _partner.id,
+      );
+      final vm = ChatViewModel(
+        chatRepository: repo,
+        notificationService: notifications,
+      );
+      addTearDown(vm.dispose);
+
+      vm.clearSession(notify: false);
+      expect(vm.pendingOpenPartnerId, _partner.id);
+
+      vm.clearSession(clearPendingOpen: true);
+      expect(vm.pendingOpenPartnerId, isNull);
     });
   });
 }
