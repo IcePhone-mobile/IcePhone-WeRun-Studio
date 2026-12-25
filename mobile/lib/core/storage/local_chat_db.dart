@@ -55,13 +55,16 @@ class LocalChatDb {
 
     _db = await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await _createTables(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await _createFlagTable(db);
+        }
+        if (oldVersion < 3) {
+          await _migrateToV3(db);
         }
       },
     );
@@ -75,6 +78,8 @@ class LocalChatDb {
         owner_user_id TEXT NOT NULL,
         id TEXT NOT NULL,
         client_msg_id TEXT,
+        pair_key TEXT,
+        seq INTEGER NOT NULL DEFAULT 0,
         sender_id TEXT NOT NULL,
         receiver_id TEXT NOT NULL,
         content TEXT NOT NULL,
@@ -82,6 +87,7 @@ class LocalChatDb {
         file_name TEXT,
         file_size INTEGER,
         is_read INTEGER NOT NULL DEFAULT 0,
+        recalled INTEGER NOT NULL DEFAULT 0,
         status TEXT NOT NULL DEFAULT 'success',
         timestamp INTEGER NOT NULL,
         PRIMARY KEY (owner_user_id, id)
@@ -98,12 +104,22 @@ class LocalChatDb {
       ON local_message(owner_user_id, client_msg_id)
     ''');
 
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_local_msg_owner_pair_seq
+      ON local_message(owner_user_id, pair_key, seq)
+    ''');
+
     // 2. 离线最近会话列表表
     await db.execute('''
       CREATE TABLE IF NOT EXISTS local_conversation (
         owner_user_id TEXT NOT NULL,
         partner_id TEXT NOT NULL,
         partner_json TEXT NOT NULL,
+        pair_key TEXT,
+        last_msg_seq INTEGER NOT NULL DEFAULT 0,
+        last_read_seq INTEGER NOT NULL DEFAULT 0,
+        peer_read_seq INTEGER NOT NULL DEFAULT 0,
+        cleared_seq INTEGER NOT NULL DEFAULT 0,
         last_msg_id TEXT,
         last_msg_content TEXT,
         last_msg_type TEXT,
@@ -116,6 +132,34 @@ class LocalChatDb {
 
     // 3. 会话个性化设置表 (置顶 / 消息免打扰)
     await _createFlagTable(db);
+  }
+
+  Future<void> _migrateToV3(Database db) async {
+    await db.execute('ALTER TABLE local_message ADD COLUMN pair_key TEXT');
+    await db.execute(
+      'ALTER TABLE local_message ADD COLUMN seq INTEGER NOT NULL DEFAULT 0',
+    );
+    await db.execute(
+      'ALTER TABLE local_message ADD COLUMN recalled INTEGER NOT NULL DEFAULT 0',
+    );
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_local_msg_owner_pair_seq
+      ON local_message(owner_user_id, pair_key, seq)
+    ''');
+
+    await db.execute('ALTER TABLE local_conversation ADD COLUMN pair_key TEXT');
+    await db.execute(
+      'ALTER TABLE local_conversation ADD COLUMN last_msg_seq INTEGER NOT NULL DEFAULT 0',
+    );
+    await db.execute(
+      'ALTER TABLE local_conversation ADD COLUMN last_read_seq INTEGER NOT NULL DEFAULT 0',
+    );
+    await db.execute(
+      'ALTER TABLE local_conversation ADD COLUMN peer_read_seq INTEGER NOT NULL DEFAULT 0',
+    );
+    await db.execute(
+      'ALTER TABLE local_conversation ADD COLUMN cleared_seq INTEGER NOT NULL DEFAULT 0',
+    );
   }
 
   Future<void> _createFlagTable(Database db) async {
@@ -182,6 +226,56 @@ class LocalChatDb {
     );
   }
 
+  /// 应用服务端 ACK 或 HTTP 发送回包，事务内避免临时 ID 与已同步权威 ID 冲突。
+  Future<void> updateMessageAck(
+    String ownerUserId,
+    String clientMsgId, {
+    required String serverId,
+    String? pairKey,
+    int? seq,
+    DateTime? timestamp,
+  }) async {
+    if (!isInitialized || clientMsgId.isEmpty || serverId.isEmpty) return;
+
+    await db.transaction((txn) async {
+      final existingAuthoritative = await txn.query(
+        'local_message',
+        columns: ['id'],
+        where: 'owner_user_id = ? AND id = ?',
+        whereArgs: [ownerUserId, serverId],
+        limit: 1,
+      );
+
+      final values = <String, dynamic>{
+        'status': MessageStatus.success.name,
+        if (pairKey != null && pairKey.isNotEmpty) 'pair_key': pairKey,
+        if (seq != null && seq > 0) 'seq': seq,
+        if (timestamp != null) 'timestamp': timestamp.millisecondsSinceEpoch,
+      };
+
+      if (existingAuthoritative.isNotEmpty) {
+        await txn.delete(
+          'local_message',
+          where: 'owner_user_id = ? AND client_msg_id = ? AND id != ?',
+          whereArgs: [ownerUserId, clientMsgId, serverId],
+        );
+        await txn.update(
+          'local_message',
+          values,
+          where: 'owner_user_id = ? AND id = ?',
+          whereArgs: [ownerUserId, serverId],
+        );
+      } else {
+        await txn.update(
+          'local_message',
+          {'id': serverId, ...values},
+          where: 'owner_user_id = ? AND client_msg_id = ?',
+          whereArgs: [ownerUserId, clientMsgId],
+        );
+      }
+    });
+  }
+
   /// 查询指定联系人的离线历史聊天消息（严格按照 owner_user_id 物理隔离）
   Future<List<MessageModel>> getMessages(String ownerUserId, String partnerId) async {
     if (!isInitialized) return [];
@@ -191,10 +285,104 @@ class LocalChatDb {
       where:
           'owner_user_id = ? AND ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))',
       whereArgs: [ownerUserId, ownerUserId, partnerId, partnerId, ownerUserId],
-      orderBy: 'timestamp ASC',
+      orderBy: 'CASE WHEN seq > 0 THEN 0 ELSE 1 END ASC, seq ASC, timestamp ASC',
     );
 
     return list.map(_mapToMessage).toList();
+  }
+
+  /// 按 seq 游标查询指定联系人的历史消息，返回结果按展示顺序（升序）排列。
+  Future<List<MessageModel>> getMessagesByCursor(
+    String ownerUserId,
+    String partnerId, {
+    int? beforeSeq,
+    int limit = 30,
+  }) async {
+    if (!isInitialized) return [];
+    final safeLimit = limit.clamp(1, 200);
+    final hasCursor = beforeSeq != null && beforeSeq > 0;
+
+    final whereClause = hasCursor
+        ? 'owner_user_id = ? AND ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?)) AND seq > 0 AND seq < ?'
+        : 'owner_user_id = ? AND ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))';
+    final whereArgs = <Object>[
+      ownerUserId,
+      ownerUserId,
+      partnerId,
+      partnerId,
+      ownerUserId,
+      if (hasCursor) beforeSeq,
+    ];
+
+    final list = await db.query(
+      'local_message',
+      where: whereClause,
+      whereArgs: whereArgs,
+      orderBy: 'CASE WHEN seq > 0 THEN 0 ELSE 1 END DESC, seq DESC, timestamp DESC',
+      limit: safeLimit,
+    );
+
+    return list.reversed.map(_mapToMessage).toList();
+  }
+
+  /// 获取本地已落盘的会话最大 seq（无消息时返回 0）。
+  Future<int> getMaxSeq(String ownerUserId, String partnerId) async {
+    if (!isInitialized) return 0;
+    final rows = await db.rawQuery(
+      '''
+      SELECT MAX(seq) AS max_seq
+      FROM local_message
+      WHERE owner_user_id = ?
+        AND ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))
+      ''',
+      [ownerUserId, ownerUserId, partnerId, partnerId, ownerUserId],
+    );
+    if (rows.isEmpty) return 0;
+    return (rows.first['max_seq'] as num?)?.toInt() ?? 0;
+  }
+
+  /// 按水位序列号推进本地消息已读状态与会话水位（[outgoing] 为 true 表示对端已读我方发出的消息）。
+  Future<void> markMessagesReadUpTo(
+    String ownerUserId,
+    String partnerId,
+    int upToSeq, {
+    bool outgoing = false,
+  }) async {
+    if (!isInitialized || upToSeq <= 0) return;
+
+    await db.transaction((txn) async {
+      await txn.update(
+        'local_message',
+        {'is_read': 1},
+        where:
+            'owner_user_id = ? AND sender_id = ? AND receiver_id = ? AND seq > 0 AND seq <= ? AND is_read = 0',
+        whereArgs: outgoing
+            ? [ownerUserId, ownerUserId, partnerId, upToSeq]
+            : [ownerUserId, partnerId, ownerUserId, upToSeq],
+      );
+
+      final watermarkColumn = outgoing ? 'peer_read_seq' : 'last_read_seq';
+      await txn.rawUpdate(
+        '''
+        UPDATE local_conversation
+        SET $watermarkColumn = CASE WHEN $watermarkColumn < ? THEN ? ELSE $watermarkColumn END
+        WHERE owner_user_id = ? AND partner_id = ?
+        ''',
+        [upToSeq, upToSeq, ownerUserId, partnerId],
+      );
+    });
+  }
+
+  /// 获取本地缓存中最近一次会话更新时间，用于工作区增量补偿。
+  Future<DateTime?> getLatestConversationUpdatedAt(String ownerUserId) async {
+    if (!isInitialized) return null;
+    final rows = await db.rawQuery(
+      'SELECT MAX(updated_at) AS max_updated FROM local_conversation WHERE owner_user_id = ?',
+      [ownerUserId],
+    );
+    if (rows.isEmpty) return null;
+    final millis = (rows.first['max_updated'] as num?)?.toInt();
+    return millis != null ? DateTime.fromMillisecondsSinceEpoch(millis) : null;
   }
 
   // --- 最近会话操作 ---
@@ -212,6 +400,11 @@ class LocalChatDb {
           'owner_user_id': ownerUserId,
           'partner_id': conv.partner.id,
           'partner_json': jsonEncode(conv.partner.toJson()),
+          'pair_key': conv.pairKey,
+          'last_msg_seq': conv.lastMsgSeq,
+          'last_read_seq': conv.lastReadSeq,
+          'peer_read_seq': conv.peerReadSeq,
+          'cleared_seq': conv.clearedSeq,
           'last_msg_id': conv.lastMessage?.id,
           'last_msg_content': conv.lastMessage?.content,
           'last_msg_type': conv.lastMessage?.msgType.name.toUpperCase(),
@@ -242,6 +435,8 @@ class LocalChatDb {
         final partnerJson =
             jsonDecode(row['partner_json'] as String) as Map<String, dynamic>;
         final partner = UserModel.fromJson(partnerJson);
+        final pairKey = row['pair_key'] as String?;
+        final lastMsgSeq = (row['last_msg_seq'] as num?)?.toInt() ?? 0;
 
         MessageModel? lastMsg;
         final lastMsgContent = row['last_msg_content'] as String?;
@@ -256,6 +451,8 @@ class LocalChatDb {
           lastMsg = MessageModel(
             id: row['last_msg_id'] as String? ?? '',
             clientMsgId: '',
+            pairKey: pairKey,
+            seq: lastMsgSeq > 0 ? lastMsgSeq : null,
             senderId: '',
             receiverId: '',
             content: lastMsgContent,
@@ -267,6 +464,11 @@ class LocalChatDb {
 
         result.add(ConversationModel(
           id: 'conv_${ownerUserId}_${partner.id}',
+          pairKey: pairKey,
+          lastMsgSeq: lastMsgSeq,
+          lastReadSeq: (row['last_read_seq'] as num?)?.toInt() ?? 0,
+          peerReadSeq: (row['peer_read_seq'] as num?)?.toInt() ?? 0,
+          clearedSeq: (row['cleared_seq'] as num?)?.toInt() ?? 0,
           partner: partner,
           lastMessage: lastMsg,
           unreadCount: row['unread_count'] as int? ?? 0,
@@ -394,6 +596,8 @@ class LocalChatDb {
       'owner_user_id': ownerUserId,
       'id': effectiveId,
       'client_msg_id': msg.clientMsgId,
+      'pair_key': msg.pairKey,
+      'seq': msg.seq ?? 0,
       'sender_id': msg.senderId,
       'receiver_id': msg.receiverId,
       'content': msg.content,
@@ -401,6 +605,7 @@ class LocalChatDb {
       'file_name': msg.fileName,
       'file_size': msg.fileSize,
       'is_read': msg.isRead ? 1 : 0,
+      'recalled': msg.recalled ? 1 : 0,
       'status': msg.status.name,
       'timestamp': msg.timestamp.millisecondsSinceEpoch,
     };
@@ -416,10 +621,13 @@ class LocalChatDb {
     MessageStatus status = MessageStatus.success;
     if (rawStatus == 'sending') status = MessageStatus.sending;
     if (rawStatus == 'failed') status = MessageStatus.failed;
+    final rawSeq = (map['seq'] as num?)?.toInt() ?? 0;
 
     return MessageModel(
       id: map['id'] as String? ?? '',
       clientMsgId: map['client_msg_id'] as String? ?? '',
+      pairKey: map['pair_key'] as String?,
+      seq: rawSeq > 0 ? rawSeq : null,
       senderId: map['sender_id'] as String? ?? '',
       receiverId: map['receiver_id'] as String? ?? '',
       content: map['content'] as String? ?? '',
@@ -427,6 +635,7 @@ class LocalChatDb {
       fileName: map['file_name'] as String?,
       fileSize: map['file_size'] as int?,
       isRead: (map['is_read'] as int? ?? 0) == 1,
+      recalled: (map['recalled'] as int? ?? 0) == 1,
       status: status,
       timestamp: DateTime.fromMillisecondsSinceEpoch(map['timestamp'] as int),
     );
