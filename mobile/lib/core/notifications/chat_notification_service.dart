@@ -154,12 +154,22 @@ class LocalChatNotificationService extends IChatNotificationService
       autoCancel: true,
     );
 
+    const iosDetails = DarwinNotificationDetails(
+      presentAlert: true,
+      presentBadge: true,
+      presentSound: true,
+      threadIdentifier: _channelId,
+    );
+
     try {
       await _plugin.show(
         id: _notificationId(partnerId),
         title: senderName,
         body: body,
-        notificationDetails: NotificationDetails(android: androidDetails),
+        notificationDetails: NotificationDetails(
+          android: androidDetails,
+          iOS: iosDetails,
+        ),
         payload: partnerId,
       );
     } catch (error) {
@@ -185,7 +195,13 @@ class LocalChatNotificationService extends IChatNotificationService
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _isAppInForeground = state == AppLifecycleState.resumed;
+    if (state == AppLifecycleState.resumed) {
+      _isAppInForeground = true;
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _isAppInForeground = false;
+    }
   }
 
   void _handleNotificationTap(NotificationResponse response) {

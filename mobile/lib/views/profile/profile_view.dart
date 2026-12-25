@@ -265,7 +265,9 @@ class ProfileView extends StatelessWidget {
 
                     if (confirm == true) {
                       if (context.mounted) {
-                        context.read<ChatViewModel>().clearSession();
+                        context.read<ChatViewModel>().clearSession(
+                          clearPendingOpen: true,
+                        );
                       }
                       await authVm.logout();
                     }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:icephone_mobile/data/models/message_model.dart';
@@ -35,6 +37,9 @@ class ConversationListViewState extends State<ConversationListView>
 
   /// 记录键盘上一帧是否弹出，用于识别"键盘被收起"这个动作
   bool _keyboardVisible = false;
+
+  /// Mock 模拟来信的延迟定时器，便于重复触发或销毁时取消
+  Timer? _mockIncomingTimer;
 
   @override
   void initState() {
@@ -111,6 +116,7 @@ class ConversationListViewState extends State<ConversationListView>
 
   @override
   void dispose() {
+    _mockIncomingTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _tabController.dispose();
     _searchController.dispose();
@@ -756,11 +762,12 @@ class ConversationListViewState extends State<ConversationListView>
                   behavior: SnackBarBehavior.floating,
                 ),
               );
-              // 延迟发送，给演示者留出切到后台的时间
-              Future<void>.delayed(
-                const Duration(seconds: 3),
-                chatVm.simulateIncomingMessage,
-              );
+              // 延迟发送，给演示者留出切到后台的时间；重复点击或页面销毁时取消旧定时器
+              _mockIncomingTimer?.cancel();
+              _mockIncomingTimer = Timer(const Duration(seconds: 3), () {
+                if (!mounted || chatVm.syncedUserId == null) return;
+                chatVm.simulateIncomingMessage();
+              });
             },
           ),
         ],
