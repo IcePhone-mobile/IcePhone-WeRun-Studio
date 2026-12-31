@@ -186,7 +186,7 @@ class TaskServiceIntegrationTest {
     void claimOnlyProjectParticipantsCanApplyAndOnlyOneWins() {
         String due = text(LocalDateTime.now().plusDays(10));
         TaskViews.ProjectDetailView project = taskService.createProject(TEACHER,
-                projectRequest("认领制纳新项目", "WeRun", List.of(MEMBER, OTHER_MEMBER), due));
+                projectRequest("认领制纳新项目", "合作项目", List.of(MEMBER, OTHER_MEMBER), due));
         TaskRequests.CreateProjectTaskRequest request = projectTaskRequest("认领任务：整理开放日素材", "CLAIM", null, true, due);
         TaskViews.TaskDetailView created = taskService.createProjectTask(TEACHER, project.getId(), request);
         assertEquals("UNASSIGNED", created.getStatus());
@@ -251,8 +251,29 @@ class TaskServiceIntegrationTest {
         assertThat(loserView.getMyClaim().getDecisionReason()).isNotBlank();
         assertEquals(1, loserView.getClaims().size());
         assertEquals(OTHER_MEMBER, loserView.getClaims().get(0).getApplicant().getId());
+        assertNull(loserView.getAssignee());
+        assertEquals("UNASSIGNED", loserView.getStatus());
         assertNull(loserView.getLatestSubmission());
         assertThat(loserView.getSubmissions()).isEmpty();
+    }
+
+    @Test
+    void newMemberRulesRejectTeacherCrossDeptAndOutsideProject() {
+        String due = text(LocalDateTime.now().plusDays(10));
+        // 教师不能作为项目参与成员
+        assertThrows(BusinessException.class, () -> taskService.createProject(TEACHER,
+                projectRequest("含教师项目", "合作项目", List.of(TEACHER), due)));
+        // 部门项目不能包含部门外学生（即使操作者是教师）
+        assertThrows(BusinessException.class, () -> taskService.createProject(TEACHER,
+                projectRequest("越界部门项目", "WeRun", List.of(OTHER_MEMBER), due)));
+        // 部门项目合法创建后，不能向项目外成员直接指派子任务（不自动加入项目）
+        TaskViews.ProjectDetailView project = taskService.createProject(TEACHER,
+                projectRequest("仅本部门项目", "WeRun", List.of(MEMBER), due));
+        assertThrows(BusinessException.class, () -> taskService.createProjectTask(TEACHER, project.getId(),
+                projectTaskRequest("指派给项目外成员", "DIRECT", LEAD, true, due)));
+        // 教师也不能成为独立任务执行人
+        assertThrows(BusinessException.class, () -> taskService.createStandaloneTask(TEACHER,
+                standaloneRequest("指派给教师", "WeRun", TEACHER, due)));
     }
 
     @Test

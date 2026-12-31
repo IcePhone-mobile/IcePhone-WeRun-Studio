@@ -6,13 +6,16 @@ import 'package:icephone_mobile/views/collaboration/meetings/meeting_detail_view
 import 'package:icephone_mobile/views/collaboration/meetings/meeting_widgets.dart';
 import 'package:provider/provider.dart';
 
-/// 协作 · 会议 · 通知中心
-/// 文案由服务端固定模板下发，这里只展示与标记已读；已读不代表已处理
+/// 协作模块消息通知中心
+/// 与待办模块职责分离：只展示任务/会议关键变动提醒，点击粗略跳回任务或会议板块
 class NotificationCenterView extends StatefulWidget {
-  const NotificationCenterView({super.key, this.host});
+  const NotificationCenterView({super.key, this.host, this.onOpenSection});
 
-  /// 会议页传入，点击会议类通知可直接打开同一份详情
+  /// 可选：直接从会议页打开时复用详情跳转
   final MeetingViewModel? host;
+
+  /// 粗糙跳转回调：`'meeting'` -> 会议页签，`'task'`/`'project'` -> 任务页签
+  final ValueChanged<String>? onOpenSection;
 
   @override
   State<NotificationCenterView> createState() => _NotificationCenterViewState();
@@ -34,8 +37,35 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
       showMeetingSnack(context, '这条提醒已失效，请以最新安排为准');
       return;
     }
-    if (item.isUnread) await vm.markRead(item.id);
+    if (item.isUnread) {
+      final ok = await vm.markRead(item.id);
+      if (!mounted) return;
+      if (!ok) {
+        showMeetingSnack(context, vm.errorMessage ?? '该提醒状态已变更，已为你刷新');
+        await vm.load();
+        return;
+      }
+    }
     if (!mounted) return;
+    final objectType = (item.objectType ?? '').toUpperCase();
+    final isMeeting = objectType == 'MEETING' || item.meetingId != null;
+    final isTaskOrProject = objectType == 'TASK' ||
+        objectType == 'PROJECT' ||
+        item.eventType.startsWith('TASK_') ||
+        item.eventType.startsWith('PROJECT_');
+    final onOpenSection = widget.onOpenSection;
+    if (onOpenSection != null) {
+      if (isMeeting) {
+        onOpenSection('meeting');
+        Navigator.of(context).maybePop();
+        return;
+      }
+      if (isTaskOrProject) {
+        onOpenSection('task');
+        Navigator.of(context).maybePop();
+        return;
+      }
+    }
     final meetingId = item.meetingId;
     final host = widget.host;
     if (meetingId == null || host == null) return;
@@ -58,22 +88,31 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
     );
   }
 
+  Future<void> _markAllRead(NotificationViewModel vm) async {
+    final ok = await vm.markAllRead();
+    if (!mounted) return;
+    if (!ok) {
+      showMeetingSnack(context, vm.errorMessage ?? '操作失败，请稍后重试');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final vm = context.watch<NotificationViewModel>();
     return Scaffold(
-      backgroundColor: MeetingColors.surface,
+      backgroundColor: scheme.surface,
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _header(vm),
+            _header(context, vm),
             Expanded(
               child: RefreshIndicator(
                 onRefresh: () => vm.load(),
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                  children: _body(vm),
+                  children: _body(context, vm),
                 ),
               ),
             ),
@@ -83,7 +122,8 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
     );
   }
 
-  Widget _header(NotificationViewModel vm) {
+  Widget _header(BuildContext context, NotificationViewModel vm) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 8, 12, 4),
       child: Column(
@@ -93,28 +133,24 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
             children: [
               IconButton(
                 onPressed: () => Navigator.of(context).maybePop(),
-                icon: const Icon(
-                  Icons.arrow_back,
-                  size: 20,
-                  color: MeetingColors.ink,
-                ),
+                icon: Icon(Icons.arrow_back, size: 20, color: scheme.onSurface),
               ),
-              const Expanded(
+              Expanded(
                 child: Text(
                   '通知',
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w800,
-                    color: MeetingColors.ink,
+                    color: scheme.onSurface,
                     letterSpacing: -0.3,
                   ),
                 ),
               ),
               if (vm.unreadCount > 0)
                 TextButton(
-                  onPressed: vm.isLoading ? null : vm.markAllRead,
+                  onPressed: vm.isLoading ? null : () => _markAllRead(vm),
                   style: TextButton.styleFrom(
-                    foregroundColor: MeetingColors.primary,
+                    foregroundColor: scheme.primary,
                     textStyle: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -128,9 +164,15 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
             padding: const EdgeInsets.only(left: 8, bottom: 2),
             child: Row(
               children: [
-                _filterChip('全部', !vm.unreadOnly, () => vm.load(unreadOnly: false)),
+                _filterChip(
+                  context,
+                  '全部',
+                  !vm.unreadOnly,
+                  () => vm.load(unreadOnly: false),
+                ),
                 const SizedBox(width: 7),
                 _filterChip(
+                  context,
                   '未读 ${vm.unreadCount}',
                   vm.unreadOnly,
                   () => vm.load(unreadOnly: true),
@@ -143,7 +185,13 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
     );
   }
 
-  Widget _filterChip(String label, bool selected, VoidCallback onTap) {
+  Widget _filterChip(
+    BuildContext context,
+    String label,
+    bool selected,
+    VoidCallback onTap,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
     return ChoiceChip(
       label: Text(label),
       selected: selected,
@@ -151,17 +199,17 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
       labelStyle: TextStyle(
         fontSize: 11.5,
         fontWeight: FontWeight.w700,
-        color: selected ? Colors.white : MeetingColors.sub,
+        color: selected ? scheme.onPrimary : scheme.onSurfaceVariant,
       ),
-      selectedColor: MeetingColors.primary,
-      backgroundColor: MeetingColors.card,
-      side: const BorderSide(color: MeetingColors.line),
+      selectedColor: scheme.primary,
+      backgroundColor: scheme.surfaceContainer,
+      side: BorderSide(color: scheme.outlineVariant),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       onSelected: (_) => onTap(),
     );
   }
 
-  List<Widget> _body(NotificationViewModel vm) {
+  List<Widget> _body(BuildContext context, NotificationViewModel vm) {
     if (vm.isLoading && vm.items.isEmpty) {
       return const [
         Padding(
@@ -177,7 +225,7 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
           alignment: Alignment.centerLeft,
           child: OutlinedButton(
             onPressed: () => vm.load(),
-            style: meetingOutlineStyle(),
+            style: meetingOutlineStyle(context),
             child: const Text('重试'),
           ),
         ),
@@ -189,7 +237,7 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
           padding: EdgeInsets.only(top: 12),
           child: MeetingEmpty(
             title: '暂无通知',
-            subtitle: '会议邀请、改期和取消会在这里提醒你。',
+            subtitle: '任务分派、延期、退回、取消及会议邀请、改期、取消会在这里提醒你。',
           ),
         ),
       ];
@@ -197,16 +245,17 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
     return [
       for (var i = 0; i < vm.items.length; i++) ...[
         if (i > 0) const SizedBox(height: 8),
-        _tile(vm.items[i]),
+        _tile(context, vm.items[i]),
       ],
     ];
   }
 
-  Widget _tile(AppNotification item) {
+  Widget _tile(BuildContext context, AppNotification item) {
+    final scheme = Theme.of(context).colorScheme;
     final unread = item.isUnread;
     final revoked = item.isRevoked;
     return Material(
-      color: MeetingColors.card,
+      color: scheme.surfaceContainer,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: () => _tap(item),
@@ -215,7 +264,9 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
           decoration: BoxDecoration(
             border: Border.all(
-              color: unread ? MeetingColors.primaryLine : MeetingColors.line,
+              color: unread
+                  ? scheme.primary.withValues(alpha: 0.35)
+                  : scheme.outlineVariant,
             ),
             borderRadius: BorderRadius.circular(14),
           ),
@@ -227,20 +278,20 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
                 height: 34,
                 decoration: BoxDecoration(
                   color: revoked
-                      ? MeetingColors.soft
+                      ? scheme.surfaceContainerHigh
                       : unread
-                      ? MeetingColors.primarySoft
-                      : MeetingColors.soft,
+                      ? scheme.primaryContainer
+                      : scheme.surfaceContainerHigh,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
                   _iconOf(item.eventType),
                   size: 17,
                   color: revoked
-                      ? MeetingColors.muted
+                      ? scheme.onSurfaceVariant
                       : unread
-                      ? MeetingColors.primary
-                      : MeetingColors.sub,
+                      ? scheme.primary
+                      : scheme.onSurfaceVariant,
                 ),
               ),
               const SizedBox(width: 10),
@@ -261,7 +312,7 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
                               fontWeight: unread
                                   ? FontWeight.w700
                                   : FontWeight.w600,
-                              color: MeetingColors.ink,
+                              color: scheme.onSurface,
                             ),
                           ),
                         ),
@@ -270,8 +321,8 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
                             width: 6,
                             height: 6,
                             margin: const EdgeInsets.only(left: 6),
-                            decoration: const BoxDecoration(
-                              color: MeetingColors.bad,
+                            decoration: BoxDecoration(
+                              color: scheme.error,
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -280,10 +331,10 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
                     const SizedBox(height: 3),
                     Text(
                       item.body,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         height: 1.55,
-                        color: MeetingColors.muted,
+                        color: scheme.onSurfaceVariant,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -293,9 +344,9 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
                           meetingStamp(item.createdAt!),
                         if (revoked) '已失效',
                       ].join(' · '),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10,
-                        color: MeetingColors.faint,
+                        color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
                       ),
                     ),
                   ],
@@ -316,6 +367,17 @@ class _NotificationCenterViewState extends State<NotificationCenterView> {
         return Icons.update;
       case 'MEETING_CANCELED':
         return Icons.event_busy_outlined;
+      case 'PROJECT_ASSIGNED':
+        return Icons.folder_shared_outlined;
+      case 'TASK_ASSIGNED':
+      case 'TASK_REASSIGNED':
+        return Icons.assignment_ind_outlined;
+      case 'TASK_DELAYED':
+        return Icons.schedule_outlined;
+      case 'TASK_RETURNED':
+        return Icons.assignment_return_outlined;
+      case 'TASK_CANCELED':
+        return Icons.cancel_outlined;
       default:
         return Icons.notifications_none;
     }

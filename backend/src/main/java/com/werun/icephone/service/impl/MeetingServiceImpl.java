@@ -31,6 +31,7 @@ import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -49,9 +50,12 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class MeetingServiceImpl implements MeetingService {
 
+    private static final ZoneId ORG_ZONE = ZoneId.of("Asia/Shanghai");
+
     private static final DateTimeFormatter RANGE_FORMAT =
             DateTimeFormatter.ofPattern("MM-dd HH:mm");
 
+    private static final String LAB_SCOPE = "实验室";
     private static final Set<String> TYPES = Set.of("group", "internal", "exchange");
 
     private static final String RESPONSE_INVITED = "invited";
@@ -133,21 +137,25 @@ public class MeetingServiceImpl implements MeetingService {
         if (!request.getEndAt().isAfter(request.getStartAt())) {
             throw new BusinessException(400, "结束时间必须晚于开始时间");
         }
-        if (!request.getStartAt().isAfter(LocalDateTime.now())) {
+        LocalDateTime now = now();
+        if (!request.getStartAt().isAfter(now)) {
             throw new BusinessException(400, "会议开始时间必须晚于当前时间");
         }
 
+        String title = normalizeSingleLine(request.getTitle(), "会议名称", 100);
+        String venue = normalizeSingleLine(request.getVenue(), "地点或线上链接", 100);
+        String agenda = normalizeText(request.getAgenda(), "议题", 1500, true);
         String department = resolveDepartment(organizer, request.getDepartment());
         List<MeetingInviteeEntity> invitees = buildInvitees(organizer, department,
                 request.getInviteeIds());
 
         MeetingEntity meeting = MeetingEntity.builder()
-                .title(request.getTitle().trim())
+                .title(title)
                 .type(type)
                 .startAt(request.getStartAt())
                 .endAt(request.getEndAt())
-                .venue(request.getVenue().trim())
-                .agenda(request.getAgenda().trim())
+                .venue(venue)
+                .agenda(agenda)
                 .department(department)
                 .organizerId(organizer.getId())
                 .organizerName(organizer.getName())
@@ -205,11 +213,12 @@ public class MeetingServiceImpl implements MeetingService {
     @Transactional
     public MeetingDTO respond(String meetingId, String currentUserId, RespondMeetingRequest request) {
         UserEntity current = requireUser(currentUserId);
-        MeetingEntity meeting = requireMeeting(meetingId);
+        MeetingEntity meeting = lockMeeting(meetingId);
+        LocalDateTime now = now();
         if (Boolean.TRUE.equals(meeting.getCanceled())) {
             throw new BusinessException(400, "会议已取消");
         }
-        if (LocalDateTime.now().isAfter(meeting.getEndAt())) {
+        if (now.isAfter(meeting.getEndAt())) {
             throw new BusinessException(400, "会议已结束，无法再回应邀请");
         }
         MeetingInviteeEntity invitee = requireInvitee(meetingId, currentUserId);
@@ -224,10 +233,10 @@ public class MeetingServiceImpl implements MeetingService {
             inviteeMapper.updateById(invitee);
             appendLog(meetingId, "接受会议邀请", null, current.getId(), current.getName());
         } else if ("leave".equals(action)) {
-            String reason = StringUtils.hasText(request.getReason()) ? request.getReason().trim() : "";
-            if (reason.isEmpty()) {
-                throw new BusinessException(400, "请填写请假原因");
+            if (!now.isBefore(meeting.getStartAt())) {
+                throw new BusinessException(400, "会议已开始，仅会前可登记请假");
             }
+            String reason = normalizeText(request.getReason(), "请假原因", 1500, true);
             invitee.setResponse(RESPONSE_LEAVE);
             invitee.setLeaveReason(reason);
             inviteeMapper.updateById(invitee);
@@ -242,15 +251,15 @@ public class MeetingServiceImpl implements MeetingService {
     @Transactional
     public MeetingDTO checkIn(String meetingId, String currentUserId) {
         UserEntity current = requireUser(currentUserId);
-        MeetingEntity meeting = requireMeeting(meetingId);
+        MeetingEntity meeting = lockMeeting(meetingId);
         if (Boolean.TRUE.equals(meeting.getCanceled())) {
             throw new BusinessException(400, "会议已取消");
         }
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = now();
         if (now.isBefore(meeting.getStartAt())) {
             throw new BusinessException(400, "会议尚未开始，暂时无法签到");
         }
-        if (now.isAfter(meeting.getEndAt())) {
+        if (!now.isBefore(meeting.getEndAt())) {
             throw new BusinessException(400, "会议已结束，请申请补签");
         }
         MeetingInviteeEntity invitee = requireInvitee(meetingId, currentUserId);
@@ -272,11 +281,12 @@ public class MeetingServiceImpl implements MeetingService {
     @Transactional
     public MeetingDTO applyMakeup(String meetingId, String currentUserId, ApplyMakeupRequest request) {
         UserEntity current = requireUser(currentUserId);
-        MeetingEntity meeting = requireMeeting(meetingId);
+        MeetingEntity meeting = lockMeeting(meetingId);
+        LocalDateTime now = now();
         if (Boolean.TRUE.equals(meeting.getCanceled())) {
             throw new BusinessException(400, "会议已取消");
         }
-        if (!LocalDateTime.now().isAfter(meeting.getEndAt())) {
+        if (now.isBefore(meeting.getEndAt())) {
             throw new BusinessException(400, "会议尚未结束，暂不需要补签");
         }
         MeetingInviteeEntity invitee = requireInvitee(meetingId, currentUserId);
@@ -292,14 +302,15 @@ public class MeetingServiceImpl implements MeetingService {
         if (MAKEUP_APPROVED.equals(invitee.getMakeupState())) {
             throw new BusinessException(400, "补签已通过，无需重复申请");
         }
-        invitee.setMakeupReason(request.getReason().trim());
+        String reason = normalizeText(request.getReason(), "补签原因", 1500, true);
+        invitee.setMakeupReason(reason);
         invitee.setMakeupState(MAKEUP_PENDING);
-        invitee.setMakeupRequestedAt(LocalDateTime.now());
+        invitee.setMakeupRequestedAt(now);
         invitee.setMakeupDecidedBy(null);
         invitee.setMakeupDecisionReason(null);
         invitee.setMakeupDecidedAt(null);
         inviteeMapper.updateById(invitee);
-        appendLog(meetingId, "提交补签", request.getReason().trim(),
+        appendLog(meetingId, "提交补签", reason,
                 current.getId(), current.getName());
         return toDTO(meeting, loadInvitees(meetingId), loadLogs(meetingId));
     }
@@ -309,25 +320,26 @@ public class MeetingServiceImpl implements MeetingService {
     public MeetingDTO decideMakeup(String meetingId, String targetUserId, String currentUserId,
                                    MakeupDecisionRequest request) {
         UserEntity operator = requireUser(currentUserId);
-        MeetingEntity meeting = requireMeeting(meetingId);
+        MeetingEntity meeting = lockMeeting(meetingId);
         requireManagePermission(operator, meeting);
         MeetingInviteeEntity target = requireInvitee(meetingId, targetUserId);
         if (!MAKEUP_PENDING.equals(target.getMakeupState())) {
             throw new BusinessException(400, "该成员没有待审批的补签申请");
         }
-        String decision = Boolean.TRUE.equals(request.getApproved()) ? MAKEUP_APPROVED : MAKEUP_REJECTED;
+        boolean approved = Boolean.TRUE.equals(request.getApproved());
+        String decision = approved ? MAKEUP_APPROVED : MAKEUP_REJECTED;
+        String decisionReason = normalizeText(request.getReason(), "退回原因", 1500, !approved);
         target.setMakeupState(decision);
         target.setMakeupDecidedBy(operator.getId());
-        target.setMakeupDecidedAt(LocalDateTime.now());
-        target.setMakeupDecisionReason(
-                StringUtils.hasText(request.getReason()) ? request.getReason().trim() : null);
+        target.setMakeupDecidedAt(now());
+        target.setMakeupDecisionReason(decisionReason);
         inviteeMapper.updateById(target);
 
         String label = MAKEUP_APPROVED.equals(decision) ? "补签通过" : "补签退回";
         StringBuilder detail = new StringBuilder(target.getName()).append("：")
                 .append(target.getMakeupReason() == null ? "" : target.getMakeupReason());
-        if (StringUtils.hasText(request.getReason())) {
-            detail.append(" · ").append(request.getReason().trim());
+        if (decisionReason != null) {
+            detail.append(" · ").append(decisionReason);
         }
         appendLog(meetingId, label, detail.toString(), operator.getId(), operator.getName());
         return toDTO(meeting, loadInvitees(meetingId), loadLogs(meetingId));
@@ -338,12 +350,13 @@ public class MeetingServiceImpl implements MeetingService {
     public MeetingDTO reschedule(String meetingId, String currentUserId,
                                  RescheduleMeetingRequest request) {
         UserEntity operator = requireUser(currentUserId);
-        MeetingEntity meeting = requireMeeting(meetingId);
+        MeetingEntity meeting = lockMeeting(meetingId);
         requireManagePermission(operator, meeting);
+        LocalDateTime now = now();
         if (Boolean.TRUE.equals(meeting.getCanceled())) {
             throw new BusinessException(400, "会议已取消");
         }
-        if (LocalDateTime.now().isAfter(meeting.getStartAt())) {
+        if (!now.isBefore(meeting.getStartAt())) {
             throw new BusinessException(400, "会议已开始，无法改期");
         }
         if (!request.getEndAt().isAfter(request.getStartAt())) {
@@ -353,37 +366,36 @@ public class MeetingServiceImpl implements MeetingService {
                 meeting.getStartAt(), meeting.getEndAt())) {
             throw new BusinessException(400, "新时间与当前安排相同，无需改期");
         }
-        if (!request.getStartAt().isAfter(LocalDateTime.now())) {
+        if (!request.getStartAt().isAfter(now)) {
             throw new BusinessException(400, "新的开始时间必须晚于当前时间");
         }
+        String reason = normalizeText(request.getReason(), "改期原因", 1500, true);
 
+        int inviteVersion = meeting.getRevision() == null ? 2 : meeting.getRevision() + 1;
         meeting.setStartAt(request.getStartAt());
         meeting.setEndAt(request.getEndAt());
-        meeting.setRevision(meeting.getRevision() == null ? 2 : meeting.getRevision() + 1);
+        meeting.setRevision(inviteVersion);
         meetingMapper.updateById(meeting);
 
         List<MeetingInviteeEntity> invitees = loadInvitees(meetingId);
         List<String> needReconfirm = new ArrayList<>();
-        int inviteVersion = 1;
         for (MeetingInviteeEntity invitee : invitees) {
             if (RESPONSE_LEAVE.equals(invitee.getResponse())) {
                 continue;
             }
             invitee.setResponse(RESPONSE_INVITED);
             invitee.setSignedAt(null);
-            invitee.setInviteVersion(
-                    invitee.getInviteVersion() == null ? 2 : invitee.getInviteVersion() + 1);
+            invitee.setInviteVersion(inviteVersion);
             inviteeMapper.updateById(invitee);
             needReconfirm.add(invitee.getUserId());
-            inviteVersion = invitee.getInviteVersion();
         }
-        // 通知矩阵：只给需要重新确认的人发新版通知；失效范围覆盖全体受邀者（含已请假者）
+        // 使用会议自身的 revision 作为通知版本，避免全员请假时版本停留在 1 无法撤回旧提醒
         notificationService.publishMeetingRescheduled(meetingId, inviteVersion, needReconfirm,
                 invitees.stream().map(MeetingInviteeEntity::getUserId).toList());
 
         String range = RANGE_FORMAT.format(request.getStartAt()) + "–"
                 + RANGE_FORMAT.format(request.getEndAt());
-        appendLog(meetingId, "会议改期", range + " · " + request.getReason().trim(),
+        appendLog(meetingId, "会议改期", range + " · " + reason,
                 operator.getId(), operator.getName());
         return toDTO(meeting, loadInvitees(meetingId), loadLogs(meetingId));
     }
@@ -392,21 +404,25 @@ public class MeetingServiceImpl implements MeetingService {
     @Transactional
     public MeetingDTO cancel(String meetingId, String currentUserId, CancelMeetingRequest request) {
         UserEntity operator = requireUser(currentUserId);
-        MeetingEntity meeting = requireMeeting(meetingId);
+        MeetingEntity meeting = lockMeeting(meetingId);
         requireManagePermission(operator, meeting);
+        LocalDateTime now = now();
         if (Boolean.TRUE.equals(meeting.getCanceled())) {
             throw new BusinessException(400, "会议已取消，无需重复操作");
         }
-        if (LocalDateTime.now().isAfter(meeting.getStartAt())) {
+        if (!now.isBefore(meeting.getStartAt())) {
             throw new BusinessException(400, "会议已开始，无法取消");
         }
+        String reason = normalizeText(request.getReason(), "取消原因", 1500, true);
+        int revision = meeting.getRevision() == null ? 2 : meeting.getRevision() + 1;
         meeting.setCanceled(true);
-        meeting.setCancelReason(request.getReason().trim());
+        meeting.setCancelReason(reason);
+        meeting.setRevision(revision);
         meetingMapper.updateById(meeting);
-        // 通知矩阵：取消不新增系统通知，只让尚未读的提醒失效
-        notificationService.revokeMeetingEvents(meetingId,
+        // 撤回旧提醒并向受邀人发出取消提醒
+        notificationService.publishMeetingCanceled(meetingId, revision,
                 loadInvitees(meetingId).stream().map(MeetingInviteeEntity::getUserId).toList());
-        appendLog(meetingId, "取消会议", request.getReason().trim(),
+        appendLog(meetingId, "取消会议", reason,
                 operator.getId(), operator.getName());
         return toDTO(meeting, loadInvitees(meetingId), loadLogs(meetingId));
     }
@@ -416,25 +432,37 @@ public class MeetingServiceImpl implements MeetingService {
     public MeetingDTO submitOutput(String meetingId, String currentUserId,
                                    SubmitMeetingOutputRequest request) {
         UserEntity operator = requireUser(currentUserId);
-        MeetingEntity meeting = requireMeeting(meetingId);
+        MeetingEntity meeting = lockMeeting(meetingId);
         requireManagePermission(operator, meeting);
+        LocalDateTime now = now();
         if (Boolean.TRUE.equals(meeting.getCanceled())) {
             throw new BusinessException(400, "会议已取消，无需归档");
         }
-        if (!LocalDateTime.now().isAfter(meeting.getEndAt())) {
+        if (now.isBefore(meeting.getEndAt())) {
             throw new BusinessException(400, "会议尚未结束，暂时无法归档产出");
         }
-        if (StringUtils.hasText(meeting.getOutputContent())) {
+        if (meeting.getOutputSubmittedAt() != null
+                || StringUtils.hasText(meeting.getOutputContent())
+                || StringUtils.hasText(meeting.getOutputMinutes())
+                || StringUtils.hasText(meeting.getOutputActions())) {
             throw new BusinessException(400, "产出已归档，不可覆盖");
         }
-        meeting.setOutputContent(request.getContent().trim());
-        meeting.setOutputMinutes(request.getMinutes());
-        meeting.setOutputActions(request.getActions());
+        boolean contentRequired = isOutputRequired(meeting.getType());
+        String content = normalizeText(request.getContent(), "产出内容", 1500, contentRequired);
+        String minutes = normalizeText(request.getMinutes(), "纪要", 1500, false);
+        String actions = normalizeText(request.getActions(), "行动项", 1500, false);
+        if (!contentRequired && content == null && minutes == null && actions == null) {
+            throw new BusinessException(400, "请至少填写产出正文、纪要或行动项中的一项");
+        }
+        meeting.setOutputContent(content);
+        meeting.setOutputMinutes(minutes);
+        meeting.setOutputActions(actions);
         meeting.setOutputSubmittedBy(operator.getId());
-        meeting.setOutputSubmittedAt(LocalDateTime.now());
+        meeting.setOutputSubmittedAt(now);
         meetingMapper.updateById(meeting);
 
-        String outputLabel = "exchange".equals(meeting.getType()) ? "提交交流成果" : "提交周报";
+        String outputLabel = "exchange".equals(meeting.getType()) ? "提交交流成果"
+                : "internal".equals(meeting.getType()) ? "归档集会记录" : "提交周报";
         appendLog(meetingId, outputLabel, null, operator.getId(), operator.getName());
         return toDTO(meeting, loadInvitees(meetingId), loadLogs(meetingId));
     }
@@ -461,6 +489,56 @@ public class MeetingServiceImpl implements MeetingService {
                 .eq(MeetingEntity::getOrganizerId, organizerId)
                 .eq(MeetingEntity::getRequestId, requestId)
                 .last("limit 1"));
+    }
+
+    private MeetingEntity lockMeeting(String meetingId) {
+        MeetingEntity meeting = meetingMapper.lockById(meetingId);
+        if (meeting == null) {
+            throw new BusinessException(404, "会议不存在或已被删除");
+        }
+        return meeting;
+    }
+
+    private LocalDateTime now() {
+        return LocalDateTime.now(ORG_ZONE);
+    }
+
+    private LocalDate today() {
+        return LocalDate.now(ORG_ZONE);
+    }
+
+    private String normalizeSingleLine(String raw, String label, int maxLength) {
+        String value = normalizeText(raw, label, maxLength, true);
+        if (value.contains("\n") || value.contains("\r")) {
+            throw new BusinessException(400, label + "不能包含换行");
+        }
+        return value;
+    }
+
+    private String normalizeText(String raw, String label, int maxLength, boolean required) {
+        if (raw == null) {
+            if (required) {
+                throw new BusinessException(400, "请填写" + label);
+            }
+            return null;
+        }
+        String value = raw.replace("\r\n", "\n").replace('\r', '\n').trim();
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if ((c < 0x20 && c != '\n' && c != '\t') || c == 0x7F) {
+                throw new BusinessException(400, label + "包含不可用的控制字符");
+            }
+        }
+        if (value.isEmpty()) {
+            if (required) {
+                throw new BusinessException(400, "请填写" + label);
+            }
+            return null;
+        }
+        if (value.length() > maxLength) {
+            throw new BusinessException(400, label + "最多 " + maxLength + " 字");
+        }
+        return value;
     }
 
     private MeetingEntity requireMeeting(String meetingId) {
@@ -555,7 +633,10 @@ public class MeetingServiceImpl implements MeetingService {
     private String resolveDepartment(UserEntity organizer, String requestedDepartment) {
         if (isTeacher(organizer)) {
             if (!StringUtils.hasText(requestedDepartment)) {
-                throw new BusinessException(400, "请选择会议归属部门");
+                throw new BusinessException(400, "请选择会议归属部门或实验室会议");
+            }
+            if (LAB_SCOPE.equals(requestedDepartment.trim())) {
+                return LAB_SCOPE;
             }
             return MemberDepartment.requireStudentDepartment(requestedDepartment);
         }
@@ -574,7 +655,7 @@ public class MeetingServiceImpl implements MeetingService {
                 .collect(Collectors.toMap(UserEntity::getId, Function.identity(), (a, b) -> a));
 
         List<MeetingInviteeEntity> invitees = new ArrayList<>();
-        boolean teacher = isTeacher(organizer);
+        boolean labWide = LAB_SCOPE.equals(department);
         for (String userId : unique) {
             if (organizer.getId().equals(userId)) {
                 throw new BusinessException(400, "不需要邀请自己");
@@ -586,8 +667,9 @@ public class MeetingServiceImpl implements MeetingService {
             if (!"STUDENT".equalsIgnoreCase(invitee.getRole())) {
                 throw new BusinessException(400, "不需要邀请管理员/教师");
             }
-            if (!teacher && !department.equals(invitee.getOrganization())) {
-                throw new BusinessException(400, "只能邀请本部门成员");
+            // 仅「实验室」会议允许邀请两部门任意学生；部门会议严格限定本部门
+            if (!labWide && !department.equals(invitee.getOrganization())) {
+                throw new BusinessException(400, "部门会议只能邀请本部门成员");
             }
             invitees.add(MeetingInviteeEntity.builder()
                     .userId(invitee.getId())
@@ -603,7 +685,10 @@ public class MeetingServiceImpl implements MeetingService {
     private MeetingDTO toDTO(MeetingEntity meeting, List<MeetingInviteeEntity> invitees,
                              List<MeetingLogEntity> logs) {
         MeetingDTO.OutputDTO output = null;
-        if (StringUtils.hasText(meeting.getOutputContent())) {
+        if (meeting.getOutputSubmittedAt() != null
+                || StringUtils.hasText(meeting.getOutputContent())
+                || StringUtils.hasText(meeting.getOutputMinutes())
+                || StringUtils.hasText(meeting.getOutputActions())) {
             output = MeetingDTO.OutputDTO.builder()
                     .content(meeting.getOutputContent())
                     .minutes(meeting.getOutputMinutes())
@@ -678,6 +763,8 @@ public class MeetingServiceImpl implements MeetingService {
         if (isTeacher(user)) {
             if (!StringUtils.hasText(department) || "ALL".equalsIgnoreCase(department.trim())) {
                 scope = "ALL";
+            } else if (LAB_SCOPE.equals(department.trim())) {
+                scope = LAB_SCOPE;
             } else {
                 scope = MemberDepartment.requireStudentDepartment(department);
             }
@@ -689,8 +776,9 @@ public class MeetingServiceImpl implements MeetingService {
             scope = own;
         }
 
-        LocalDate start = from != null ? from : LocalDate.now().withDayOfMonth(1);
-        LocalDate end = to != null ? to : LocalDate.now();
+        LocalDate today = today();
+        LocalDate start = from != null ? from : today.withDayOfMonth(1);
+        LocalDate end = to != null ? to : today;
         if (end.isBefore(start)) {
             throw new BusinessException(400, "结束日期不能早于开始日期");
         }
@@ -711,7 +799,7 @@ public class MeetingServiceImpl implements MeetingService {
                                 meetings.stream().map(MeetingEntity::getId).toList()))
                 .stream().collect(Collectors.groupingBy(MeetingInviteeEntity::getMeetingId));
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = now();
         int sessions = 0;
         int finishedSessions = 0;
         int expected = 0;
@@ -744,7 +832,10 @@ public class MeetingServiceImpl implements MeetingService {
                 }
             }
 
-            boolean archived = StringUtils.hasText(meeting.getOutputContent());
+            boolean archived = meeting.getOutputSubmittedAt() != null
+                    || StringUtils.hasText(meeting.getOutputContent())
+                    || StringUtils.hasText(meeting.getOutputMinutes())
+                    || StringUtils.hasText(meeting.getOutputActions());
             if (!canceled) {
                 sessions++;
             }

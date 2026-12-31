@@ -23,4 +23,9 @@ class HttpNotificationRepository implements INotificationRepository {
   Future<void> markRead(String id) async {
     await _client.post('/api/notifications/$id/read');
   }
+
+  @override
+  Future<void> markAllRead() async {
+    await _client.post('/api/notifications/read-all');
+  }
 }
