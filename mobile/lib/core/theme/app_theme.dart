@@ -36,6 +36,22 @@ class AppTheme {
   static const Color darkFemaleAvatarBg = Color(0xFF6B1026);//暗玫瑰红
   static const Color darkFemaleAvatarText = Color(0xFFFFC7D2);//浅粉
 
+  // 语义化警示色调（琥珀暖棕，适配浅色/深色模式）
+  static const Color warningBgLight = Color(0xFFFFF2E5);
+  static const Color warningTextLight = Color(0xFF925221);
+  static const Color warningBgDark = Color(0xFF452A11);
+  static const Color warningTextDark = Color(0xFFFDBA74);
+
+  static Color getWarningBgColor(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? warningBgDark
+          : warningBgLight;
+
+  static Color getWarningTextColor(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? warningTextDark
+          : warningTextLight;
+
   static Color getAvatarBgColor(BuildContext context, UserGender? gender) {
     final brightness = Theme.of(context).brightness;
     final isDark = brightness == Brightness.dark;

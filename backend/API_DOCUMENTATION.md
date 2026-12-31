@@ -1389,7 +1389,35 @@ Content-Type: application/json
 
 ---
 
-## 十一、 常用调试脚本与用例
+## 十一、 统一待办与课表空闲时间接口 (`/api/todos`、`/api/timetable`)
+
+### 11.1 统一待办聚合 `GET /api/todos`
+- **Query 参数**：
+  - `status`：`pending`（默认）/ `done`
+  - `order`：`soon`（时间升序）/ `recent`（时间降序）；缺省时 `pending` 默认 `soon`、`done` 默认 `recent`
+- **口径说明**：
+  - 服务端一次性按当前 `UserContext` 权限聚合任务与会议待办，所有时间均为 `Asia/Shanghai` 本地时间。
+  - 本人负责的 `IN_PROGRESS` 进行中任务无论是否临期/逾期，**全部纳入待办**（标签为 `进行中` / `即将到期` / `已逾期`）。
+  - `done` 已处理记录从 `collab_task_event` 与 `meeting_log`（含 `归档集会记录`）推导；若当前用户已无权访问详情，仍保留记录并返回 `canOpenDetail: false`。
+- **响应 `data` 字段**：`serverNow`、`userName`、`userDepartment`、`canUseTimetable`、`canViewAvailability`、`pendingCount`、`todayCount`、`doneCount`、`items[]`。
+
+### 11.2 个人课表 `/api/timetable`
+仅学生（含部门负责人）可读写个人课表，管理员/教师返回 `403`。
+- `GET /api/timetable/courses?year=2026-2027`：查询本人指定学年课表。
+- `POST /api/timetable/courses`：新增课程（字段：`academicYear`、`courseName`、`dayOfWeek`、`slotCode`、`weeks`、`place?`）。同学年/星期/节次/教学周重叠时返回 `400`。
+- `PUT /api/timetable/courses/{id}`：编辑本人课程（排除自身后校验重叠）。
+- `DELETE /api/timetable/courses/{id}`：删除本人课程。
+- `GET /api/timetable/template`：下载 `.xlsx` 标准导入模板（含表头 `课程名称 | 星期 | 节次 | 周次 | 地点` 与两行样例）。
+- `POST /api/timetable/import`：`multipart/form-data`（`year`、`file`）。支持 `.xlsx` 与 `.csv`（UTF-8 / GB18030），**自动识别教务系统二维矩阵课表**（如 `上午/下午/晚上 | 1-2..11-12 | 星期一..星期日`，支持单格多门课、多周段拆行、共享尾随地点、单双周，并自动忽略首行标题避免存储学号/姓名）**与标准五列表格模板**；文件 `≤ 1 MB`、`≤ 200 条`，服务端安全解析（防 XXE / Zip Bomb），任一错误或冲突整批回滚。
+
+### 11.3 成员空闲时间汇总 `GET /api/timetable/availability`
+- **可见范围**：**所有已登录成员均可访问**，并可自由切换 `scope=all|IcePhone|WeRun`；缺省时学生/负责人默认本部门，管理员/教师默认 `all`。
+- **Query 参数**：`scope`、`year`（默认 `2026-2027`）、`week`（1–30，默认 `12`）。
+- **脱敏要求**：仅统计拥有个人课表的学生角色（含负责人），不含管理员/教师；响应仅返回 `total`、`recorded`、`unknown` 与 7×6 时段 `cells[{ dayOfWeek, slotCode, free, busy, unknown, status }]`，**绝不返回个人课程名称、地点或成员明细**。
+
+---
+
+## 十二、 常用调试脚本与用例
 
 ### 8.1 cURL 快速登录与获取资料
 ```bash
