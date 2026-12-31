@@ -50,7 +50,7 @@ void main() {
 
       final bar = tester.widget<TabBar>(find.byType(TabBar));
       expect(bar.tabs.cast<Tab>().map((tab) => tab.text), ['待办', '任务', '会议']);
-      expect(find.text('待办功能准备中'), findsOneWidget);
+      expect(find.text('我的待办'), findsOneWidget);
 
       await tester.tap(find.text('任务'));
       await tester.pumpAndSettle();
@@ -62,7 +62,7 @@ void main() {
 
       await tester.tap(find.text('待办'));
       await tester.pumpAndSettle();
-      expect(find.text('待办功能准备中'), findsOneWidget);
+      expect(find.text('我的待办'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -94,7 +94,7 @@ void main() {
         await tester.tap(navItem('协作'));
         await tester.pumpAndSettle();
         expect(find.byType(CollaborationShell), findsOneWidget);
-        expect(find.text('待办功能准备中'), findsOneWidget);
+        expect(find.text('我的待办'), findsOneWidget);
         expect(find.byType(StatsDashboardView), findsNothing);
 
         if (role.isTeacher) {

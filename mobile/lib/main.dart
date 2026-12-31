@@ -13,6 +13,8 @@ import 'package:icephone_mobile/data/mock/mock_member_repository.dart';
 import 'package:icephone_mobile/data/mock/mock_notification_repository.dart';
 import 'package:icephone_mobile/data/mock/mock_stats_repository.dart';
 import 'package:icephone_mobile/data/mock/mock_task_repository.dart';
+import 'package:icephone_mobile/data/mock/mock_timetable_repository.dart';
+import 'package:icephone_mobile/data/mock/mock_todo_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_auth_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_chat_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_feed_repository.dart';
@@ -21,6 +23,8 @@ import 'package:icephone_mobile/data/repositories/http/http_member_repository.da
 import 'package:icephone_mobile/data/repositories/http/http_notification_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_stats_repository.dart';
 import 'package:icephone_mobile/data/repositories/http/http_task_repository.dart';
+import 'package:icephone_mobile/data/repositories/http/http_timetable_repository.dart';
+import 'package:icephone_mobile/data/repositories/http/http_todo_repository.dart';
 import 'package:icephone_mobile/data/repositories/auth_repository.dart';
 import 'package:icephone_mobile/data/repositories/chat_repository.dart';
 import 'package:icephone_mobile/data/repositories/feed_repository.dart';
@@ -29,6 +33,8 @@ import 'package:icephone_mobile/data/repositories/meeting_repository.dart';
 import 'package:icephone_mobile/data/repositories/notification_repository.dart';
 import 'package:icephone_mobile/data/repositories/stats_repository.dart';
 import 'package:icephone_mobile/data/repositories/task_repository.dart';
+import 'package:icephone_mobile/data/repositories/timetable_repository.dart';
+import 'package:icephone_mobile/data/repositories/todo_repository.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/chat_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/feed_viewmodel.dart';
@@ -65,6 +71,8 @@ class IcePhoneApp extends StatelessWidget {
   final ITaskRepository? taskRepository;
   final IMeetingRepository? meetingRepository;
   final INotificationRepository? notificationRepository;
+  final ITodoRepository? todoRepository;
+  final ITimetableRepository? timetableRepository;
   final bool isMock;
   final ThemeMode initialThemeMode;
 
@@ -78,6 +86,8 @@ class IcePhoneApp extends StatelessWidget {
     this.taskRepository,
     this.meetingRepository,
     this.notificationRepository,
+    this.todoRepository,
+    this.timetableRepository,
     this.isMock = false,
     this.initialThemeMode = ThemeMode.system,
   });
@@ -106,12 +116,20 @@ class IcePhoneApp extends StatelessWidget {
         (isMock ? MockMeetingRepository() : HttpMeetingRepository());
     final effectiveNotificationRepo = notificationRepository ??
         (isMock ? MockNotificationRepository() : HttpNotificationRepository());
+    final effectiveTodoRepo =
+        todoRepository ??
+        (isMock ? MockTodoRepository() : HttpTodoRepository());
+    final effectiveTimetableRepo =
+        timetableRepository ??
+        (isMock ? MockTimetableRepository() : HttpTimetableRepository());
 
     return MultiProvider(
       providers: [
         Provider<IMemberRepository>.value(value: effectiveMemberRepo),
         Provider<ITaskRepository>.value(value: effectiveTaskRepo),
         Provider<IMeetingRepository>.value(value: effectiveMeetingRepo),
+        Provider<ITodoRepository>.value(value: effectiveTodoRepo),
+        Provider<ITimetableRepository>.value(value: effectiveTimetableRepo),
         ChangeNotifierProvider(
           create: (_) =>
               NotificationViewModel(repository: effectiveNotificationRepo),

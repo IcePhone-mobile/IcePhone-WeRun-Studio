@@ -340,11 +340,13 @@ class ApiClient {
     String filePath, {
     String fieldName = 'file',
     String? customFileName,
+    Map<String, String>? fields,
   }) {
     return _withSession((access) async {
       final request = http.MultipartRequest('POST', _buildUri(path));
       request.headers['Authorization'] = 'Bearer $access';
       request.headers['Accept'] = 'application/json';
+      if (fields != null) request.fields.addAll(fields);
       try {
         request.files.add(
           await http.MultipartFile.fromPath(
@@ -358,6 +360,42 @@ class ApiClient {
       }
       final data = _handleResponse(await _send(request));
       return data is Map<String, dynamic> ? data : <String, dynamic>{};
+    });
+  }
+
+  Future<Map<String, dynamic>> uploadMultipartBytes(
+    String path,
+    Uint8List bytes, {
+    String fieldName = 'file',
+    required String filename,
+    Map<String, String>? fields,
+  }) {
+    return _withSession((access) async {
+      final request = http.MultipartRequest('POST', _buildUri(path));
+      request.headers['Authorization'] = 'Bearer $access';
+      request.headers['Accept'] = 'application/json';
+      if (fields != null) request.fields.addAll(fields);
+      request.files.add(
+        http.MultipartFile.fromBytes(fieldName, bytes, filename: filename),
+      );
+      final data = _handleResponse(await _send(request));
+      return data is Map<String, dynamic> ? data : <String, dynamic>{};
+    });
+  }
+
+  Future<Uint8List> getBytes(String path) {
+    return _withSession((access) async {
+      final request = http.Request('GET', _buildUri(path));
+      request.headers['Authorization'] = 'Bearer $access';
+      final response = await _send(request).timeout(
+        _apiTimeout,
+        onTimeout: () => throw const ApiException(503, '请求超时，请检查网络后重试'),
+      );
+      if (response.statusCode == 401) throw _expired;
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ApiException(response.statusCode, '下载失败，请稍后重试');
+      }
+      return response.bodyBytes;
     });
   }
 
