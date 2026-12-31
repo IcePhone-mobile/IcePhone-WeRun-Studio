@@ -15,7 +15,7 @@ void main() {
 
     expect(find.text('发起预约'), findsOneWidget);
     expect(find.text('部门统计 ›'), findsOneWidget);
-    expect(find.byTooltip('通知'), findsOneWidget);
+    expect(find.byTooltip('通知中心'), findsOneWidget);
 
     await tester.tap(find.text('部门统计 ›'));
     await tester.pumpAndSettle();
@@ -37,7 +37,7 @@ void main() {
     expect(find.text('发起预约'), findsNothing);
     expect(find.text('部门统计 ›'), findsNothing);
 
-    await tester.tap(find.byTooltip('通知'));
+    await tester.tap(find.byTooltip('通知中心'));
     await tester.pumpAndSettle();
 
     expect(find.byType(NotificationCenterView), findsOneWidget);

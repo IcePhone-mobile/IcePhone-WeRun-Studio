@@ -17,6 +17,6 @@ import lombok.NoArgsConstructor;
 public class CancelMeetingRequest {
 
     @NotBlank(message = "请填写取消原因")
-    @Size(max = 500, message = "取消原因最多 500 字")
+    @Size(max = 1500, message = "取消原因最多 1500 字")
     private String reason;
 }

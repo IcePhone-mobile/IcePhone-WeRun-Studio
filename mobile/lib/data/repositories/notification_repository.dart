@@ -5,4 +5,6 @@ abstract class INotificationRepository {
   Future<NotificationInbox> fetch({bool unreadOnly = false});
 
   Future<void> markRead(String id);
+
+  Future<void> markAllRead();
 }

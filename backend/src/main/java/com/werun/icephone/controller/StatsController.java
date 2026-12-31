@@ -74,7 +74,8 @@ public class StatsController {
         String currentUserId = UserContext.getUserId();
         byte[] csvBytes = statsService.exportMonthlyStatsCsv(month, department, currentUserId);
 
-        String targetMonth = (month != null && !month.isBlank()) ? month.trim() : "current";
+        String trimmedMonth = month != null ? month.trim() : "";
+        String targetMonth = trimmedMonth.matches("\\d{4}-(0[1-9]|1[0-2])") ? trimmedMonth : "current";
         String fileName = "monthly_stats_" + targetMonth + ".csv";
         String encodedFileName = URLEncoder.encode(fileName, StandardCharsets.UTF_8).replace("+", "%20");
 

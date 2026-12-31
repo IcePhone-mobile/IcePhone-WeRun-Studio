@@ -10,4 +10,18 @@ spring:
     password: ${MYSQL_PWD:change_me}
     driver-class-name: com.mysql.cj.jdbc.Driver
 
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 25MB
+  h2:
+    console:
+      enabled: false
+
+springdoc:
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:false}
+
 mybatis-plus:

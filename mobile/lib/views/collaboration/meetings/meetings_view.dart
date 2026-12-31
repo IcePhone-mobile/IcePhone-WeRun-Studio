@@ -1,19 +1,16 @@
 import 'package:flutter/material.dart';
-import 'package:icephone_mobile/data/mock/mock_meeting_repository.dart';
 import 'package:icephone_mobile/data/models/meeting_model.dart';
 import 'package:icephone_mobile/data/models/user_model.dart';
 import 'package:icephone_mobile/data/repositories/meeting_repository.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
 import 'package:icephone_mobile/viewmodels/meeting_viewmodel.dart';
-import 'package:icephone_mobile/viewmodels/notification_viewmodel.dart';
 import 'package:icephone_mobile/views/collaboration/meetings/meeting_detail_view.dart';
 import 'package:icephone_mobile/views/collaboration/meetings/meeting_form_view.dart';
 import 'package:icephone_mobile/views/collaboration/meetings/meeting_stats_view.dart';
 import 'package:icephone_mobile/views/collaboration/meetings/meeting_widgets.dart';
-import 'package:icephone_mobile/views/collaboration/meetings/notification_center_view.dart';
 import 'package:provider/provider.dart';
 
-/// 读取可选的 Provider：独立预览时允许没有登录态与仓储
+/// 读取可选的登录态：独立组件测试允许显式传 repository 而不挂载 AuthViewModel
 T? _maybeRead<T>(BuildContext context) {
   try {
     return Provider.of<T>(context, listen: false);
@@ -25,7 +22,10 @@ T? _maybeRead<T>(BuildContext context) {
 /// 协作 · 会议
 /// 版式与 docs/prototypes/lab-workspace 的「会议预约」严格对齐
 class CollaborationMeetingsView extends StatefulWidget {
-  const CollaborationMeetingsView({super.key});
+  const CollaborationMeetingsView({super.key, this.repository});
+
+  /// 可选：独立预览或测试可直接注入；未传时从 Provider 读取，不静默回退 Mock
+  final IMeetingRepository? repository;
 
   @override
   State<CollaborationMeetingsView> createState() =>
@@ -49,12 +49,9 @@ class _CollaborationMeetingsViewState extends State<CollaborationMeetingsView> {
       isTeacher: isTeacher,
     );
     _viewModel = MeetingViewModel(
-      repository:
-          _maybeRead<IMeetingRepository>(context) ?? MockMeetingRepository(),
+      repository: widget.repository ?? context.read<IMeetingRepository>(),
       actor: actor,
     )..load();
-    // 进入会议页顺带拉一次未读数，失败不阻塞
-    _maybeRead<NotificationViewModel>(context)?.refreshUnreadCount();
   }
 
   @override
@@ -91,16 +88,10 @@ class _MeetingsBody extends StatelessWidget {
   }
 
   Widget _head(BuildContext context, MeetingViewModel vm) {
+    final scheme = Theme.of(context).colorScheme;
     final subtitle = vm.canManage
         ? '${vm.actor.department.isEmpty ? '本部门' : vm.actor.department} · 组织与管理'
         : '我的会议邀请、签到和产出';
-    NotificationViewModel? inbox;
-    try {
-      inbox = context.watch<NotificationViewModel>();
-    } catch (_) {
-      inbox = null;
-    }
-    final unread = inbox?.unreadCount ?? 0;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Column(
@@ -109,20 +100,18 @@ class _MeetingsBody extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
                   '会议预约',
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
                     height: 1.3,
-                    color: MeetingColors.ink,
+                    color: scheme.onSurface,
                     letterSpacing: -0.4,
                   ),
                 ),
               ),
-              if (inbox != null)
-                _bell(context, vm, unread),
               if (vm.canManage)
                 Padding(
                   padding: const EdgeInsets.only(left: 8, top: 2),
@@ -130,7 +119,7 @@ class _MeetingsBody extends StatelessWidget {
                     onPressed: () => _openCreate(context, vm),
                     icon: const Icon(Icons.add, size: 15),
                     label: const Text('发起预约'),
-                    style: meetingPrimaryStyle(),
+                    style: meetingPrimaryStyle(context),
                   ),
                 ),
             ],
@@ -141,10 +130,10 @@ class _MeetingsBody extends StatelessWidget {
               Expanded(
                 child: Text(
                   subtitle,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     height: 1.4,
-                    color: MeetingColors.muted,
+                    color: scheme.onSurfaceVariant,
                   ),
                 ),
               ),
@@ -152,7 +141,7 @@ class _MeetingsBody extends StatelessWidget {
                 TextButton(
                   onPressed: () => _openStats(context, vm),
                   style: TextButton.styleFrom(
-                    foregroundColor: MeetingColors.primary,
+                    foregroundColor: scheme.primary,
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     minimumSize: const Size(0, 28),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -166,59 +155,6 @@ class _MeetingsBody extends StatelessWidget {
             ],
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _bell(BuildContext context, MeetingViewModel vm, int unread) {
-    return IconButton(
-      onPressed: () => _openNotifications(context, vm),
-      padding: const EdgeInsets.only(right: 2, left: 6),
-      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-      icon: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          const Icon(
-            Icons.notifications_none,
-            size: 21,
-            color: MeetingColors.sub,
-          ),
-          if (unread > 0)
-            Positioned(
-              right: -4,
-              top: -3,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                constraints: const BoxConstraints(minWidth: 14),
-                decoration: BoxDecoration(
-                  color: MeetingColors.bad,
-                  borderRadius: BorderRadius.circular(99),
-                ),
-                child: Text(
-                  unread > 99 ? '99+' : '$unread',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 9,
-                    height: 1.3,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-      tooltip: '通知',
-    );
-  }
-
-  void _openNotifications(BuildContext context, MeetingViewModel vm) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ChangeNotifierProvider<MeetingViewModel>.value(
-          value: vm,
-          child: NotificationCenterView(host: vm),
-        ),
       ),
     );
   }
@@ -254,7 +190,7 @@ class _MeetingsBody extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: OutlinedButton(
             onPressed: vm.load,
-            style: meetingOutlineStyle(),
+            style: meetingOutlineStyle(context),
             child: const Text('重试'),
           ),
         ),

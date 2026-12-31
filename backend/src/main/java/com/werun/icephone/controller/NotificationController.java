@@ -35,4 +35,10 @@ public class NotificationController {
         notificationService.markRead(id, UserContext.getUserId());
         return Result.success();
     }
+
+    @Operation(summary = "批量标记我的未读通知为已读 (不影响已失效记录)")
+    @PostMapping("/read-all")
+    public Result<Integer> markAllRead() {
+        return Result.success(notificationService.markAllRead(UserContext.getUserId()));
+    }
 }

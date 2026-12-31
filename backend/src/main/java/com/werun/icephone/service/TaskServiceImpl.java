@@ -85,6 +85,7 @@ public class TaskServiceImpl implements TaskService {
     private final CollabTaskClaimMapper claimMapper;
     private final CollabTaskEventMapper eventMapper;
     private final UserMapper userMapper;
+    private final NotificationService notificationService;
 
     // ------------------------------------------------------------------ 查询入口
 
@@ -142,7 +143,11 @@ public class TaskServiceImpl implements TaskService {
         List<TaskViews.CandidateView> result = new ArrayList<>();
         if (!StringUtils.hasText(projectId)) {
             for (UserEntity user : users) {
-                if (!isTeacher(actor) && !(isStudent(user) && Objects.equals(actor.getOrganization(), user.getOrganization()))) {
+                // 教师/管理员不能成为项目参与成员或任务执行人
+                if (!isStudent(user)) {
+                    continue;
+                }
+                if (!isTeacher(actor) && !Objects.equals(actor.getOrganization(), user.getOrganization())) {
                     continue;
                 }
                 result.add(TaskViews.CandidateView.builder()
@@ -157,17 +162,18 @@ public class TaskServiceImpl implements TaskService {
         requireProjectManager(actor, project);
         Set<String> memberIds = projectMemberIds(project.getId());
         for (UserEntity user : users) {
-            if (!isTeacher(actor)) {
-                if (!(isStudent(user) && Objects.equals(actor.getOrganization(), user.getOrganization())
-                        && memberIds.contains(user.getId()))) {
-                    continue;
-                }
+            // 仅允许选择当前项目内的学生成员，不允许跨项目/跨部门自动入项
+            if (!isStudent(user) || !memberIds.contains(user.getId())) {
+                continue;
             }
-            boolean inProject = memberIds.contains(user.getId());
+            if (DEPARTMENTS.contains(project.getScope())
+                    && !Objects.equals(project.getScope(), user.getOrganization())) {
+                continue;
+            }
             result.add(TaskViews.CandidateView.builder()
                     .member(toMember(user))
-                    .inProject(inProject)
-                    .willJoinProject(isTeacher(actor) && !inProject)
+                    .inProject(true)
+                    .willJoinProject(false)
                     .build());
         }
         return result;
@@ -255,6 +261,8 @@ public class TaskServiceImpl implements TaskService {
         for (UserEntity participant : participants) {
             insertProjectMember(project.getId(), participant.getId(), actor.getId(), now);
         }
+        notificationService.publishProjectAssigned(project.getId(), project.getVersion(),
+                participants.stream().map(UserEntity::getId).toList());
         logEvent(null, project.getId(), "PROJECT_CREATED", actor.getId(), null, "OPEN",
                 null, null, "创建项目", now);
         return buildProjectDetail(actor, project, now);
@@ -295,12 +303,7 @@ public class TaskServiceImpl implements TaskService {
             status = UNASSIGNED;
         } else {
             assigneeId = requireId(request.getAssigneeId(), "请选择执行人");
-            UserEntity assignee = validateAssignee(actor, project, assigneeId);
-            if (isTeacher(actor) && !isProjectMember(project.getId(), assignee.getId())) {
-                insertProjectMember(project.getId(), assignee.getId(), actor.getId(), now);
-                logEvent(null, project.getId(), "PROJECT_MEMBER_ADDED", actor.getId(), null, null,
-                        null, assignee.getId(), "指派任务时自动加入项目", now);
-            }
+            validateAssignee(actor, project, project.getScope(), assigneeId);
             status = TODO;
         }
         CollabTaskEntity task = CollabTaskEntity.builder()
@@ -329,6 +332,10 @@ public class TaskServiceImpl implements TaskService {
                 return existing;
             }
             throw e;
+        }
+        if (MODE_ASSIGN.equals(mode) && assigneeId != null) {
+            notificationService.publishTaskEvent("TASK_ASSIGNED", task.getId(), task.getVersion(),
+                    List.of(assigneeId));
         }
         logEvent(task.getId(), project.getId(), "TASK_CREATED", actor.getId(), null, status,
                 null, assigneeId, MODE_CLAIM.equals(mode) ? "开放认领" : "直接指派", now);
@@ -373,7 +380,7 @@ public class TaskServiceImpl implements TaskService {
             scope = actor.getOrganization();
         }
         String assigneeId = requireId(request.getAssigneeId(), "请选择执行人");
-        UserEntity assignee = validateAssignee(actor, null, assigneeId);
+        UserEntity assignee = validateAssignee(actor, null, scope, assigneeId);
         CollabTaskEntity task = CollabTaskEntity.builder()
                 .projectId(null)
                 .scope(scope)
@@ -401,6 +408,8 @@ public class TaskServiceImpl implements TaskService {
             }
             throw e;
         }
+        notificationService.publishTaskEvent("TASK_ASSIGNED", task.getId(), task.getVersion(),
+                List.of(assignee.getId()));
         logEvent(task.getId(), null, "TASK_CREATED", actor.getId(), null, TODO,
                 null, assignee.getId(), "独立任务", now);
         return buildTaskDetail(actor, task, now);
@@ -577,6 +586,10 @@ public class TaskServiceImpl implements TaskService {
             task.setStatus(RETURNED);
             bumpTask(task, now);
             taskMapper.updateById(task);
+            if (task.getAssigneeId() != null) {
+                notificationService.publishTaskEvent("TASK_RETURNED", task.getId(), task.getVersion(),
+                        List.of(task.getAssigneeId()));
+            }
             logEvent(task.getId(), task.getProjectId(), "TASK_RETURNED", actor.getId(), REVIEW, RETURNED,
                     null, null, comment, now);
         }
@@ -606,6 +619,10 @@ public class TaskServiceImpl implements TaskService {
         task.setDueAt(newDue);
         bumpTask(task, now);
         taskMapper.updateById(task);
+        if (task.getAssigneeId() != null) {
+            notificationService.publishTaskEvent("TASK_DELAYED", task.getId(), task.getVersion(),
+                    List.of(task.getAssigneeId()));
+        }
         logEvent(task.getId(), task.getProjectId(), "TASK_DELAYED", actor.getId(), null, null,
                 oldDue, newDue.toString(), reason, now);
         return buildTaskDetail(actor, task, now);
@@ -629,13 +646,8 @@ public class TaskServiceImpl implements TaskService {
         if (Objects.equals(newAssigneeId, task.getAssigneeId())) {
             throw new BusinessException(400, "新执行人不能与当前执行人相同");
         }
-        UserEntity newAssignee = validateAssignee(actor, locked.project(), newAssigneeId);
+        UserEntity newAssignee = validateAssignee(actor, locked.project(), task.getScope(), newAssigneeId);
         LocalDateTime now = now();
-        if (locked.project() != null && isTeacher(actor) && !isProjectMember(locked.project().getId(), newAssignee.getId())) {
-            insertProjectMember(locked.project().getId(), newAssignee.getId(), actor.getId(), now);
-            logEvent(null, locked.project().getId(), "PROJECT_MEMBER_ADDED", actor.getId(), null, null,
-                    null, newAssignee.getId(), "转派任务时自动加入项目", now);
-        }
         String previousStatus = task.getStatus();
         String oldAssignee = task.getAssigneeId();
         task.setAssigneeId(newAssignee.getId());
@@ -643,6 +655,8 @@ public class TaskServiceImpl implements TaskService {
         task.setCompletedAt(null);
         bumpTask(task, now);
         taskMapper.updateById(task);
+        notificationService.publishTaskEvent("TASK_REASSIGNED", task.getId(), task.getVersion(),
+                List.of(newAssignee.getId()));
         closePendingSubmissions(task.getId(), actor.getId(), now, "任务已转派，原待审提交自动关闭");
         logEvent(task.getId(), task.getProjectId(), "TASK_TRANSFERRED", actor.getId(), previousStatus, TODO,
                 oldAssignee, newAssignee.getId(), reason, now);
@@ -668,6 +682,10 @@ public class TaskServiceImpl implements TaskService {
         task.setCancelReason(reason);
         bumpTask(task, now);
         taskMapper.updateById(task);
+        if (task.getAssigneeId() != null) {
+            notificationService.publishTaskEvent("TASK_CANCELED", task.getId(), task.getVersion(),
+                    List.of(task.getAssigneeId()));
+        }
         closePendingSubmissions(task.getId(), actor.getId(), now, "任务已取消，待审提交自动关闭");
         closePendingClaims(task, actor.getId(), now, "任务已取消，认领申请自动关闭", task.getProjectId());
         logEvent(task.getId(), task.getProjectId(), "TASK_CANCELED", actor.getId(), previous, CANCELED,
@@ -813,6 +831,8 @@ public class TaskServiceImpl implements TaskService {
         task.setStatus(TODO);
         bumpTask(task, now);
         taskMapper.updateById(task);
+        notificationService.publishTaskEvent("TASK_ASSIGNED", task.getId(), task.getVersion(),
+                List.of(claim.getApplicantId()));
         logEvent(task.getId(), task.getProjectId(), "CLAIM_APPROVED", actor.getId(), CLAIM_PENDING, CLAIM_APPROVED,
                 claim.getApplicantId(), claim.getApplicantId(), reason, now);
         logEvent(task.getId(), task.getProjectId(), "TASK_ASSIGNED", actor.getId(), UNASSIGNED, TODO,
@@ -1066,11 +1086,13 @@ public class TaskServiceImpl implements TaskService {
                 .map(m -> member(m.getUserId(), users))
                 .collect(Collectors.toList());
         Map<String, String> myClaimStatuses = new LinkedHashMap<>();
-        for (CollabTaskClaimEntity claim : claimMapper.selectList(new LambdaQueryWrapper<CollabTaskClaimEntity>()
-                .eq(CollabTaskClaimEntity::getApplicantId, actor.getId())
-                .in(!visibleTasks.isEmpty(), CollabTaskClaimEntity::getTaskId,
-                        visibleTasks.stream().map(CollabTaskEntity::getId).collect(Collectors.toList())))) {
-            myClaimStatuses.put(claim.getTaskId(), claim.getStatus());
+        if (!visibleTasks.isEmpty()) {
+            for (CollabTaskClaimEntity claim : claimMapper.selectList(new LambdaQueryWrapper<CollabTaskClaimEntity>()
+                    .eq(CollabTaskClaimEntity::getApplicantId, actor.getId())
+                    .in(CollabTaskClaimEntity::getTaskId,
+                            visibleTasks.stream().map(CollabTaskEntity::getId).collect(Collectors.toList())))) {
+                myClaimStatuses.put(claim.getTaskId(), claim.getStatus());
+            }
         }
         List<TaskViews.TaskSummaryView> taskViews = visibleTasks.stream()
                 .map(t -> toTaskSummary(t, project.getTitle(), myClaimStatuses, users, now))
@@ -1115,9 +1137,37 @@ public class TaskServiceImpl implements TaskService {
                 break;
             }
         }
-        // 允许曾申请认领的成员继续查看自己的拒绝/关闭原因，但不暴露执行人的提交成果
+        // 允许曾申请认领的成员继续查看自己的拒绝/关闭原因，但不暴露新执行人、任务进度或他人成果
         if (!manager && !assignee && !claimAreaVisible && myClaimEntity == null) {
             throw new BusinessException(403, "无权查看该任务");
+        }
+        if (!manager && !assignee && !claimAreaVisible) {
+            Map<String, UserEntity> claimUsers = loadUsersMap(List.of(
+                    myClaimEntity.getApplicantId(),
+                    myClaimEntity.getDecidedBy() == null ? "" : myClaimEntity.getDecidedBy()));
+            TaskViews.ClaimView myClaim = toClaimView(myClaimEntity, claimUsers, false);
+            return TaskViews.TaskDetailView.builder()
+                    .id(task.getId())
+                    .title(task.getTitle())
+                    .projectId(task.getProjectId())
+                    .projectTitle(project == null ? null : project.getTitle())
+                    .scope(task.getScope())
+                    .status(UNASSIGNED)
+                    .assignmentMode(task.getAssignmentMode())
+                    .requiredForClose(Boolean.TRUE.equals(task.getRequiredForClose()))
+                    .version(task.getVersion())
+                    .projectClosed(projectClosed)
+                    .currentOverdue(false)
+                    .overdueDone(false)
+                    .viewerRole("APPLICANT")
+                    .allowedActions(Collections.emptyList())
+                    .canApplyClaim(false)
+                    .canDecideClaims(false)
+                    .myClaim(myClaim)
+                    .claims(List.of(myClaim))
+                    .submissions(Collections.emptyList())
+                    .events(Collections.emptyList())
+                    .build();
         }
         boolean canViewSubmissions = manager || assignee;
         List<CollabTaskSubmissionEntity> submissionRows = canViewSubmissions
@@ -1411,22 +1461,28 @@ public class TaskServiceImpl implements TaskService {
     }
 
     /**
-     * 校验一个真实账号在本次指派中有候选资格。教师可指派任何有效账号并可在项目外；
-     * 部门负责人只能指派本部门学生，项目中还必须已是参与成员。
+     * 校验一个真实账号在本次指派中有候选资格：
+     * - 教师/管理员一律不能作为项目参与成员或任务执行人；
+     * - 部门项目/独立任务只能选该部门学生；
+     * - 项目子任务只能选当前项目已有参与成员（不允许自动入项）。
      */
-    private UserEntity validateAssignee(UserEntity actor, CollabProjectEntity project, String assigneeId) {
+    private UserEntity validateAssignee(UserEntity actor, CollabProjectEntity project, String scope, String assigneeId) {
         UserEntity user = userMapper.selectById(assigneeId);
         if (user == null) {
             throw new BusinessException(400, "所选执行人不存在或已失效");
         }
-        if (isTeacher(actor)) {
-            return user;
+        if (!isStudent(user)) {
+            throw new BusinessException(400, "教师/管理员不能作为任务执行人");
         }
-        if (!isStudent(user) || !Objects.equals(actor.getOrganization(), user.getOrganization())) {
+        String effectiveScope = project != null ? project.getScope() : scope;
+        if (DEPARTMENTS.contains(effectiveScope) && !Objects.equals(effectiveScope, user.getOrganization())) {
+            throw new BusinessException(400, "所选执行人不在该部门范围内");
+        }
+        if (!isTeacher(actor) && !Objects.equals(actor.getOrganization(), user.getOrganization())) {
             throw new BusinessException(400, "所选执行人不在可指派范围内");
         }
         if (project != null && !isProjectMember(project.getId(), user.getId())) {
-            throw new BusinessException(400, "所选执行人不在该项目参与成员名单中");
+            throw new BusinessException(400, "不允许选择项目外成员");
         }
         return user;
     }
@@ -1453,8 +1509,13 @@ public class TaskServiceImpl implements TaskService {
         List<UserEntity> users = new ArrayList<>();
         for (String id : unique) {
             UserEntity user = found.get(id);
-            if (!isTeacher(actor)
-                    && (!isStudent(user) || !Objects.equals(scope, user.getOrganization()))) {
+            if (!isStudent(user)) {
+                throw new BusinessException(400, "教师/管理员不能作为项目参与成员");
+            }
+            if (DEPARTMENTS.contains(scope) && !Objects.equals(scope, user.getOrganization())) {
+                throw new BusinessException(400, "部门项目只能选择本部门的学生成员");
+            }
+            if (!isTeacher(actor) && !Objects.equals(actor.getOrganization(), user.getOrganization())) {
                 throw new BusinessException(400, "部门负责人只能选择本部门的学生成员");
             }
             users.add(user);

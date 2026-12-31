@@ -210,6 +210,139 @@ class MeetingRulesTest {
                         .eq(NotificationEventEntity::getStatus, "pending")));
     }
 
+    @Test
+    @DisplayName("全员已请假后改期仍应撤回 v1 旧邀请通知")
+    void rescheduleAllLeaveeStillRevokesOldNotification() {
+        LocalDateTime start = LocalDateTime.now().plusDays(6);
+        String meetingId = insertUpcomingMeeting(start, start.plusHours(1));
+        notificationService.publishMeetingInvited(meetingId, 1, List.of(INVITED, LEAVE));
+
+        meetingService.respond(meetingId, INVITED,
+                RespondMeetingRequest.builder().action("leave").reason("实验冲突").build());
+        meetingService.respond(meetingId, LEAVE,
+                RespondMeetingRequest.builder().action("leave").reason("课程冲突").build());
+
+        meetingService.reschedule(meetingId, LEAD, RescheduleMeetingRequest.builder()
+                .startAt(start.plusDays(1))
+                .endAt(start.plusDays(1).plusHours(1))
+                .reason("全员请假改期")
+                .build());
+
+        assertEquals(0, notificationEventMapper.selectCount(
+                new LambdaQueryWrapper<NotificationEventEntity>()
+                        .eq(NotificationEventEntity::getObjectId, meetingId)
+                        .eq(NotificationEventEntity::getStatus, "pending")));
+        assertEquals(2, notificationEventMapper.selectCount(
+                new LambdaQueryWrapper<NotificationEventEntity>()
+                        .eq(NotificationEventEntity::getObjectId, meetingId)
+                        .eq(NotificationEventEntity::getStatus, "revoked")));
+    }
+
+    @Test
+    @DisplayName("补签退回必须填写原因")
+    void decideMakeupRejectRequiresReason() {
+        LocalDateTime start = LocalDateTime.now().minusHours(2);
+        String meetingId = "mt_rule_makeup_reject";
+        meetingMapper.insert(MeetingEntity.builder()
+                .id(meetingId)
+                .title("补签退回校验会议")
+                .type("group")
+                .startAt(start)
+                .endAt(start.plusHours(1))
+                .venue("实验楼 B402")
+                .agenda("补签校验")
+                .department("WeRun")
+                .organizerId(LEAD)
+                .organizerName("周知远")
+                .revision(1)
+                .canceled(false)
+                .build());
+        inviteeMapper.insert(MeetingInviteeEntity.builder()
+                .id("mi_rule_makeup_1")
+                .meetingId(meetingId)
+                .userId(INVITED)
+                .name("苏晓月")
+                .department("WeRun")
+                .response("accepted")
+                .inviteVersion(1)
+                .makeupState("pending")
+                .makeupReason("忘记扫码")
+                .build());
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> meetingService.decideMakeup(meetingId, INVITED, LEAD,
+                        com.werun.icephone.dto.meeting.MakeupDecisionRequest.builder()
+                                .approved(false)
+                                .reason("   ")
+                                .build()));
+        assertEquals(400, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("内部集会允许正文为空，只要填写纪要或行动项即可归档")
+    void internalMeetingAllowsEmptyContentIfMinutesOrActionsProvided() {
+        LocalDateTime start = LocalDateTime.now().minusHours(2);
+        String meetingId = "mt_rule_internal_output";
+        meetingMapper.insert(MeetingEntity.builder()
+                .id(meetingId)
+                .title("内部集会归档测试")
+                .type("internal")
+                .startAt(start)
+                .endAt(start.plusHours(1))
+                .venue("实验楼 B402")
+                .agenda("内部复盘")
+                .department("WeRun")
+                .organizerId(LEAD)
+                .organizerName("周知远")
+                .revision(1)
+                .canceled(false)
+                .build());
+
+        // 三项全空应拒绝
+        assertThrows(BusinessException.class, () -> meetingService.submitOutput(meetingId, LEAD,
+                com.werun.icephone.dto.meeting.SubmitMeetingOutputRequest.builder()
+                        .content("   ").minutes("").actions(null).build()));
+
+        // 正文为空但有纪要，允许归档并计入已归档
+        MeetingDTO archived = meetingService.submitOutput(meetingId, LEAD,
+                com.werun.icephone.dto.meeting.SubmitMeetingOutputRequest.builder()
+                        .content("").minutes("确定下周联调分工").actions("").build());
+        assertNotNull(archived.getOutput());
+        assertEquals("确定下周联调分工", archived.getOutput().getMinutes());
+    }
+
+    @Test
+    @DisplayName("实验室会议可选两部门任意学生，部门会议拒绝部门外学生")
+    void labMeetingAllowsCrossDeptAndDeptMeetingRejectsCrossDept() {
+        LocalDateTime start = LocalDateTime.now().plusDays(5);
+        // u_student_2 为 WeRun，u_student_3 为 IcePhone
+        BusinessException crossDept = assertThrows(BusinessException.class,
+                () -> meetingService.createMeeting("u_teacher_1", CreateMeetingRequest.builder()
+                        .title("部门越界会议")
+                        .type("group")
+                        .department("WeRun")
+                        .startAt(start)
+                        .endAt(start.plusHours(1))
+                        .venue("实验楼 B402")
+                        .agenda("测试越界")
+                        .inviteeIds(List.of("u_student_2", "u_student_3"))
+                        .build()));
+        assertEquals(400, crossDept.getCode());
+
+        MeetingDTO lab = meetingService.createMeeting("u_teacher_1", CreateMeetingRequest.builder()
+                .title("实验室全体例会")
+                .type("internal")
+                .department("实验室")
+                .startAt(start)
+                .endAt(start.plusHours(1))
+                .venue("实验楼 B402")
+                .agenda("全员同步")
+                .inviteeIds(List.of("u_student_2", "u_student_3"))
+                .build());
+        assertEquals("实验室", lab.getDepartment());
+        assertEquals(2, lab.getInvitees().size());
+    }
+
     private String insertUpcomingMeeting(LocalDateTime start, LocalDateTime end) {
         String meetingId = "mt_rule_" + start.toLocalDate() + "_" + start.getHour();
         MeetingEntity meeting = MeetingEntity.builder()
