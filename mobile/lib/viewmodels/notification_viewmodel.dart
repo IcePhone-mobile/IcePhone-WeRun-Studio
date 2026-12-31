@@ -61,13 +61,17 @@ class NotificationViewModel extends ChangeNotifier {
     if (!target.isUnread) return true;
     try {
       await repository.markRead(id);
-      _items = [
-        for (final item in _items)
-          item.id == id
-              ? item.copyWith(status: 'read', readAt: DateTime.now())
-              : item,
-      ];
+      if (_unreadOnly) {
+        _items = _items.where((item) => item.id != id).toList();
+      } else {
+        final now = DateTime.now();
+        _items = [
+          for (final item in _items)
+            item.id == id ? item.copyWith(status: 'read', readAt: now) : item,
+        ];
+      }
       _unreadCount = _unreadCount > 0 ? _unreadCount - 1 : 0;
+      _errorMessage = null;
       _safeNotify();
       return true;
     } catch (error) {
@@ -77,10 +81,28 @@ class NotificationViewModel extends ChangeNotifier {
     }
   }
 
-  /// 后端只支持单条已读，这里逐条推进
-  Future<void> markAllRead() async {
-    for (final item in _items.where((n) => n.isUnread).toList()) {
-      await markRead(item.id);
+  /// 调用后端批量已读接口，避免逐条请求
+  Future<bool> markAllRead() async {
+    if (_unreadCount == 0 && !_items.any((n) => n.isUnread)) return true;
+    try {
+      await repository.markAllRead();
+      if (_unreadOnly) {
+        _items = const [];
+      } else {
+        final now = DateTime.now();
+        _items = [
+          for (final item in _items)
+            item.isUnread ? item.copyWith(status: 'read', readAt: now) : item,
+        ];
+      }
+      _unreadCount = 0;
+      _errorMessage = null;
+      _safeNotify();
+      return true;
+    } catch (error) {
+      _errorMessage = error.toString();
+      _safeNotify();
+      return false;
     }
   }
 

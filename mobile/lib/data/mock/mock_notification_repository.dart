@@ -66,4 +66,14 @@ class MockNotificationRepository implements INotificationRepository {
         )
         .toList();
   }
+
+  @override
+  Future<void> markAllRead() async {
+    final now = DateTime.now();
+    _items = _items
+        .map(
+          (n) => n.isUnread ? n.copyWith(status: 'read', readAt: now) : n,
+        )
+        .toList();
+  }
 }

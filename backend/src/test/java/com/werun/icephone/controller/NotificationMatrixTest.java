@@ -31,7 +31,7 @@ class NotificationMatrixTest {
     private static final String TEACHER = "u_teacher_1";
     private static final String LEAD = "u_student_5";
     private static final String STUDENT_A = "u_student_2";
-    private static final String STUDENT_B = "u_student_3";
+    private static final String STUDENT_B = "u_student_1";
 
     @Autowired
     private MeetingService meetingService;
@@ -119,17 +119,18 @@ class NotificationMatrixTest {
     }
 
     @Test
-    @DisplayName("取消会议撤回未读提醒，且不新增系统通知")
-    void cancelRevokesWithoutNewNotification() {
+    @DisplayName("取消会议撤回旧提醒并向受邀人发出取消提醒")
+    void cancelRevokesOldAndPublishesCanceledNotification() {
         MeetingDTO meeting = createMeeting("通知矩阵-取消", List.of(STUDENT_A));
-        int before = visible(STUDENT_A).size();
 
         meetingService.cancel(meeting.getId(), LEAD,
                 CancelMeetingRequest.builder().reason("场地被占用").build());
 
-        List<NotificationDTO> forA = visible(STUDENT_A);
-        assertTrue(forA.stream().noneMatch(n -> n.getObjectId().equals(meeting.getId())));
-        assertEquals(before - 1, forA.size());
+        List<NotificationDTO> forA = visible(STUDENT_A).stream()
+                .filter(n -> n.getObjectId().equals(meeting.getId())).toList();
+        assertEquals(1, forA.size());
+        assertEquals("MEETING_CANCELED", forA.get(0).getEventType());
+        assertEquals("一场会议已取消", forA.get(0).getTitle());
         assertEquals(0, visible(STUDENT_A).stream()
                 .filter(n -> "revoked".equals(n.getStatus())).count());
     }
@@ -154,5 +155,34 @@ class NotificationMatrixTest {
                 () -> notificationService.markRead(notification.getId(), STUDENT_B));
         assertEquals(403, ex.getCode());
         assertEquals(unreadBefore, notificationService.list(STUDENT_B, true).getUnreadCount());
+    }
+
+    @Test
+    @DisplayName("批量已读只更新当前用户的未读通知，不影响他人与已失效记录")
+    void markAllReadOnlyAffectsCurrentUserPending() {
+        MeetingDTO m1 = createMeeting("通知矩阵-批量1", List.of(STUDENT_A, STUDENT_B));
+        MeetingDTO m2 = createMeeting("通知矩阵-批量2", List.of(STUDENT_A));
+        // 改期让旧版 m1 通知失效，保留新版 m1
+        LocalDateTime nextStart = LocalDateTime.now().plusDays(6);
+        meetingService.reschedule(m1.getId(), LEAD, RescheduleMeetingRequest.builder()
+                .startAt(nextStart)
+                .endAt(nextStart.plusHours(1))
+                .reason("调整排期")
+                .build());
+
+        long unreadBBefore = notificationService.list(STUDENT_B, true).getUnreadCount();
+        long unreadABefore = notificationService.list(STUDENT_A, true).getUnreadCount();
+        assertTrue(unreadABefore >= 2);
+        assertTrue(unreadBBefore >= 1);
+
+        int updated = notificationService.markAllRead(STUDENT_A);
+        assertEquals(unreadABefore, updated);
+        assertEquals(0, notificationService.list(STUDENT_A, true).getUnreadCount());
+        assertEquals(unreadBBefore, notificationService.list(STUDENT_B, true).getUnreadCount());
+        assertTrue(visible(STUDENT_A).stream()
+                .filter(n -> n.getObjectId().equals(m2.getId()))
+                .allMatch(n -> "read".equals(n.getStatus())));
+        // 再次调用幂等返回 0
+        assertEquals(0, notificationService.markAllRead(STUDENT_A));
     }
 }

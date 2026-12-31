@@ -137,39 +137,21 @@ class _CollaborationTasksViewState extends State<CollaborationTasksView> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             children: [
-              _WorkspaceBanner(
+              _WorkspaceHeader(
                 roleText: roleText,
                 workspace: workspace,
                 canViewStatistics: workspace?.canViewStats == true,
+                canCreateWork: workspace?.canCreateWork == true,
+                busy: _vm.busy,
+                onCreateProject: _createProject,
+                onCreateStandaloneTask: _createStandaloneTask,
                 onOpenStatistics: _openStatistics,
               ),
-              if (workspace?.canCreateWork == true) ...[
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: _vm.busy ? null : _createProject,
-                      icon: const Icon(
-                        Icons.create_new_folder_outlined,
-                        size: 18,
-                      ),
-                      label: const Text('新建项目'),
-                    ),
-                    FilledButton.tonalIcon(
-                      onPressed: _vm.busy ? null : _createStandaloneTask,
-                      icon: const Icon(Icons.add_task_rounded, size: 18),
-                      label: const Text('新建独立任务'),
-                    ),
-                  ],
-                ),
-              ],
               if (_vm.workspaceError != null && workspace != null) ...[
                 const SizedBox(height: 12),
                 TaskInlineError(message: '刷新失败：${_vm.workspaceError}'),
               ],
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               if (workspace == null)
                 _vm.workspaceError != null
                     ? TaskErrorPane(
@@ -179,16 +161,20 @@ class _CollaborationTasksViewState extends State<CollaborationTasksView> {
                     : const TaskLoadingPane(label: '正在同步项目与任务…')
               else ...[
                 _SectionHeader(
-                  icon: Icons.folder_copy_outlined,
                   title: '项目',
-                  subtitle: workspace.projects.isEmpty
-                      ? '以项目为单位组织目标与交付'
-                      : '${workspace.projects.length} 个项目 · 点击进入任务明细',
+                  trailing: '${workspace.projects.length} 项',
                 ),
                 const SizedBox(height: 8),
                 if (workspace.projects.isEmpty)
                   Card(
                     margin: EdgeInsets.zero,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                      ),
+                    ),
                     child: TaskEmptyState(
                       icon: Icons.folder_open_rounded,
                       title: '还没有可查看的项目',
@@ -203,20 +189,24 @@ class _CollaborationTasksViewState extends State<CollaborationTasksView> {
                       project: project,
                       onTap: () => _openProject(project.id),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                   ],
-                const SizedBox(height: 8),
+                const SizedBox(height: 12),
                 _SectionHeader(
-                  icon: Icons.task_alt_rounded,
                   title: '独立任务',
-                  subtitle: workspace.standaloneTasks.isEmpty
-                      ? '不属于项目的单项工作'
-                      : '${workspace.standaloneTasks.length} 项 · 与项目子任务统一流转',
+                  trailing: '${workspace.standaloneTasks.length} 项',
                 ),
                 const SizedBox(height: 8),
                 if (workspace.standaloneTasks.isEmpty)
                   Card(
                     margin: EdgeInsets.zero,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                      ),
+                    ),
                     child: TaskEmptyState(
                       icon: Icons.checklist_rtl_rounded,
                       title: '暂无独立任务',
@@ -232,7 +222,7 @@ class _CollaborationTasksViewState extends State<CollaborationTasksView> {
                       showProject: false,
                       onTap: () => _openTask(task.id),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                   ],
               ],
             ],
@@ -243,169 +233,139 @@ class _CollaborationTasksViewState extends State<CollaborationTasksView> {
   }
 }
 
-class _WorkspaceBanner extends StatelessWidget {
-  const _WorkspaceBanner({
+class _WorkspaceHeader extends StatelessWidget {
+  const _WorkspaceHeader({
     required this.roleText,
     required this.workspace,
     required this.canViewStatistics,
+    required this.canCreateWork,
+    required this.busy,
+    required this.onCreateProject,
+    required this.onCreateStandaloneTask,
     required this.onOpenStatistics,
   });
 
   final String roleText;
   final TaskWorkspace? workspace;
   final bool canViewStatistics;
+  final bool canCreateWork;
+  final bool busy;
+  final VoidCallback onCreateProject;
+  final VoidCallback onCreateStandaloneTask;
   final VoidCallback onOpenStatistics;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final foreground = colors.onPrimary;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            colors.primary,
-            Color.lerp(colors.primary, colors.secondary, 0.40) ??
-                colors.primary,
+    final subtitle = workspace == null
+        ? roleText
+        : '$roleText · ${workspace!.projects.length} 项目 · ${workspace!.standaloneTasks.length} 独立任务';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Text(
+                '任务工作台',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.3,
+                  color: colors.onSurface,
+                ),
+              ),
+            ),
+            if (canCreateWork)
+              FilledButton.icon(
+                onPressed: busy ? null : onCreateProject,
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 7,
+                  ),
+                  minimumSize: const Size(0, 34),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                icon: const Icon(Icons.add, size: 15),
+                label: const Text('新建项目'),
+              ),
           ],
         ),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: foreground.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.account_tree_rounded,
-                  color: foreground,
-                  size: 22,
+        const SizedBox(height: 4),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontSize: 11.5,
+                  color: colors.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '任务工作台',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        color: foreground,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (canViewStatistics)
-                TextButton.icon(
-                  onPressed: onOpenStatistics,
-                  style: TextButton.styleFrom(
-                    foregroundColor: foreground,
-                    backgroundColor: foreground.withValues(alpha: 0.12),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    visualDensity: VisualDensity.compact,
+            ),
+            if (canViewStatistics)
+              TextButton.icon(
+                onPressed: onOpenStatistics,
+                style: TextButton.styleFrom(
+                  foregroundColor: colors.primary,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  minimumSize: const Size(0, 28),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
                   ),
-                  icon: const Icon(Icons.query_stats_rounded, size: 16),
-                  label: const Text('统计'),
                 ),
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsets.only(left: 52, top: 4),
-            child: Text(
-              '目标明确 · 责任到人 · 过程可追溯',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: foreground.withValues(alpha: 0.84),
+                icon: const Icon(Icons.query_stats_rounded, size: 15),
+                label: const Text('统计'),
               ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              _BannerPill(icon: Icons.badge_outlined, label: roleText),
-              if (workspace != null) ...[
-                _BannerPill(
-                  icon: Icons.folder_outlined,
-                  label: '${workspace!.projects.length} 个项目',
+          ],
+        ),
+        if (canCreateWork) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: busy ? null : onCreateStandaloneTask,
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
                 ),
-                _BannerPill(
-                  icon: Icons.task_outlined,
-                  label: '${workspace!.standaloneTasks.length} 项独立任务',
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                side: BorderSide(color: colors.outlineVariant),
+                textStyle: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
                 ),
-              ],
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _BannerPill extends StatelessWidget {
-  const _BannerPill({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final foreground = colors.onPrimary;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      decoration: BoxDecoration(
-        color: foreground.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: foreground),
-          const SizedBox(width: 5),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall
-                  ?.copyWith(color: foreground, fontWeight: FontWeight.w600),
+              ),
+              icon: const Icon(Icons.add_task_rounded, size: 15),
+              label: const Text('新建独立任务'),
             ),
           ),
         ],
-      ),
+      ],
     );
   }
 }
 
 class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
+  const _SectionHeader({required this.title, required this.trailing});
 
-  final IconData icon;
   final String title;
-  final String subtitle;
+  final String trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -415,26 +375,19 @@ class _SectionHeader extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 2),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: colors.primary),
-          const SizedBox(width: 8),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  subtitle,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ],
+            child: Text(
+              title,
+              style: theme.textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: colors.onSurface,
+              ),
+            ),
+          ),
+          Text(
+            trailing,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
             ),
           ),
         ],
@@ -458,95 +411,84 @@ class _ProjectCard extends StatelessWidget {
         : project.isParticipant
         ? '我参与'
         : '可查看';
-    return Card(
-      margin: EdgeInsets.zero,
+    final dateText = project.closed && project.closedAt != null
+        ? '结项 ${formatTaskDateTime(project.closedAt, withYear: false)}'
+        : '截止 ${formatTaskDateTime(project.dueAt, withYear: false)}';
+
+    return Material(
+      color: colors.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: project.closed
+                      ? colors.surfaceContainerHighest
+                      : colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.folder_outlined,
+                  size: 18,
+                  color: project.closed
+                      ? colors.onSurfaceVariant
+                      : colors.onPrimaryContainer,
+                ),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        TaskMetaChip(
-                          label: project.scope,
-                          icon: Icons.apartment_rounded,
-                          emphasized: true,
+                        Expanded(
+                          child: Text(
+                            project.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: colors.onSurface,
+                            ),
+                          ),
                         ),
-                        TaskMetaChip(
-                          label: relation,
-                          icon: Icons.person_outline_rounded,
+                        const SizedBox(width: 8),
+                        TaskStatusChip(
+                          status: project.closed ? 'CLOSED' : 'OPEN',
+                          compact: true,
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  TaskStatusChip(
-                    status: project.closed ? 'CLOSED' : 'OPEN',
-                    compact: true,
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 22,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                project.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  height: 1.3,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.event_outlined,
-                        size: 14,
+                    const SizedBox(height: 4),
+                    Text(
+                      '${project.scope} · $relation · $dateText',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 11.5,
                         color: colors.onSurfaceVariant,
                       ),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          project.closed && project.closedAt != null
-                              ? '结项于 ${formatTaskDateTime(project.closedAt, withYear: false)}'
-                              : '截止 ${formatTaskDateTime(project.dueAt, withYear: false)}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    '查看项目与子任务',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: colors.primary,
-                      fontWeight: FontWeight.w600,
                     ),
-                  ),
-                ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: colors.onSurfaceVariant,
               ),
             ],
           ),

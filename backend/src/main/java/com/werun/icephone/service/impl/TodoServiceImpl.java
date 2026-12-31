@@ -83,7 +83,7 @@ public class TodoServiceImpl implements TodoService {
     private static final Set<String> HANDLED_MEETING_LABELS = Set.of(
             "接受会议邀请", "登记请假", "会议签到", "提交补签",
             "补签通过", "补签退回", "会议改期", "取消会议",
-            "提交周报", "提交交流成果"
+            "提交周报", "提交交流成果", "归档集会记录"
     );
 
     private final UserMapper userMapper;

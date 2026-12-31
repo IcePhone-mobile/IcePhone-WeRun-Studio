@@ -191,6 +191,11 @@ test('task statistics include unassigned tasks, exclude canceled ones, and use d
   state.statsFilter.period='month';state.statsFilter.dept=COLLAB_SCOPE;
   assert.deepEqual(scopedTasks().map(t=>t.id),['t9']);
   state.role='lead';assert.equal(scopedTasks().length,0);
+  assert.match(renderTasks(),/data-act="reviewStats" data-id="tasks"/);
+  showRole('teacher');
+  assert.match(renderTasks(),/data-act="reviewStats" data-id="tasks"/);
+  showRole('member');
+  assert.doesNotMatch(renderTasks(),/任务统计/);
 `));
 
 test('teacher can schedule a meeting across departments with invite-only alerts',()=>setup()(`

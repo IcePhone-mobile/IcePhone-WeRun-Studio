@@ -187,6 +187,7 @@ class LocalChatNotificationService extends IChatNotificationService
 
   @override
   Future<void> cancelAll() async {
+    _pendingOpenPartnerId = null;
     if (!_initialized || kIsWeb) return;
     try {
       await _plugin.cancelAll();

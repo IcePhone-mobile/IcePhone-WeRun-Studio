@@ -16,6 +16,7 @@ class MeetingDetailView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final vm = context.watch<MeetingViewModel>();
     final meeting = vm.meetingById(meetingId);
 
@@ -28,13 +29,13 @@ class MeetingDetailView extends StatelessWidget {
           backgroundColor: Colors.transparent,
           elevation: 0,
           titleSpacing: 0,
-          iconTheme: const IconThemeData(color: MeetingColors.ink),
-          title: const Text(
+          iconTheme: IconThemeData(color: scheme.onSurface),
+          title: Text(
             '会议详情',
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w700,
-              color: MeetingColors.ink,
+              color: scheme.onSurface,
               letterSpacing: -0.3,
             ),
           ),
@@ -65,7 +66,7 @@ class _DetailBody extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
       children: [
-        _details(stage),
+        _details(context, stage),
         if (meeting.canceled)
           MeetingNote('取消原因：${meeting.cancelReason ?? '未填写原因'}'),
         if (me != null) _myParticipation(context, vm, me, stage, now),
@@ -85,7 +86,8 @@ class _DetailBody extends StatelessWidget {
   }
 
   /// 会议信息卡：阶段与类型标签、标题、议题、关键字段
-  Widget _details(MeetingStage stage) {
+  Widget _details(BuildContext context, MeetingStage stage) {
+    final scheme = Theme.of(context).colorScheme;
     return MeetingPanel(
       children: [
         Wrap(
@@ -101,21 +103,21 @@ class _DetailBody extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           meeting.title,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 21,
             height: 1.35,
             fontWeight: FontWeight.w800,
-            color: MeetingColors.ink,
+            color: scheme.onSurface,
             letterSpacing: -0.4,
           ),
         ),
         const SizedBox(height: 8),
         Text(
           meeting.agenda,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12,
             height: 1.55,
-            color: MeetingColors.muted,
+            color: scheme.onSurfaceVariant,
           ),
         ),
         MeetingKv(
@@ -144,6 +146,7 @@ class _DetailBody extends StatelessWidget {
     MeetingStage stage,
     DateTime now,
   ) {
+    final scheme = Theme.of(context).colorScheme;
     final status = me.attendance;
     final ended = stage == MeetingStage.ended;
     final notEnded = stage == MeetingStage.upcoming ||
@@ -167,7 +170,7 @@ class _DetailBody extends StatelessWidget {
         buttons.add(
           FilledButton(
             onPressed: () => _respond(context, vm, MeetingResponse.accepted),
-            style: meetingPrimaryStyle(),
+            style: meetingPrimaryStyle(context),
             child: Text(meeting.needsReconfirm ? '重新确认参加' : '接受邀请'),
           ),
         );
@@ -177,7 +180,7 @@ class _DetailBody extends StatelessWidget {
         buttons.add(
           OutlinedButton(
             onPressed: () => _leave(context, vm),
-            style: meetingOutlineStyle(),
+            style: meetingOutlineStyle(context),
             child: const Text('登记请假'),
           ),
         );
@@ -190,7 +193,7 @@ class _DetailBody extends StatelessWidget {
             onPressed: () => _checkIn(context, vm),
             icon: const Icon(Icons.check_circle_outline, size: 16),
             label: const Text('现在签到'),
-            style: meetingPrimaryStyle(),
+            style: meetingPrimaryStyle(context),
           ),
         );
       }
@@ -200,7 +203,7 @@ class _DetailBody extends StatelessWidget {
         buttons.add(
           FilledButton(
             onPressed: () => _requestMakeup(context, vm),
-            style: meetingPrimaryStyle(),
+            style: meetingPrimaryStyle(context),
             child: Text(
               status == AttendanceStatus.makeupRejected ? '重新申请补签' : '申请补签',
             ),
@@ -227,10 +230,10 @@ class _DetailBody extends StatelessWidget {
                 if ((makeup.decisionReason ?? '').isNotEmpty)
                   '审批说明：${makeup.decisionReason}',
               ].join('\n'),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 height: 1.55,
-                color: MeetingColors.muted,
+                color: scheme.onSurfaceVariant,
               ),
             ),
           ),
@@ -247,19 +250,20 @@ class _DetailBody extends StatelessWidget {
     MeetingStage stage,
     DateTime now,
   ) {
+    final scheme = Theme.of(context).colorScheme;
     final admin = <Widget>[];
     if (!meeting.canceled && meeting.startAt.isAfter(now)) {
       admin.add(
         OutlinedButton(
           onPressed: () => _reschedule(context, vm),
-          style: meetingOutlineStyle(),
+          style: meetingOutlineStyle(context),
           child: const Text('改期'),
         ),
       );
       admin.add(
         OutlinedButton(
           onPressed: () => _cancel(context, vm),
-          style: meetingOutlineStyle(color: MeetingColors.bad),
+          style: meetingOutlineStyle(context, color: scheme.error),
           child: const Text('取消会议'),
         ),
       );
@@ -270,7 +274,7 @@ class _DetailBody extends StatelessWidget {
           onPressed: () => _submitOutput(context, vm),
           icon: const Icon(Icons.description_outlined, size: 16),
           label: Text('提交${meeting.type.outputTitle}'),
-          style: meetingPrimaryStyle(),
+          style: meetingPrimaryStyle(context),
         ),
       );
     }
@@ -282,10 +286,11 @@ class _DetailBody extends StatelessWidget {
           : Text(
               '应到 ${meeting.expectedCount} · 正常 ${meeting.signedCount} · '
               '补签 ${meeting.makeupApprovedCount}',
-              style: const TextStyle(fontSize: 12, color: MeetingColors.muted),
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
       children: [
-        for (final invitee in meeting.invitees) _attendeeRow(context, vm, invitee),
+        for (final invitee in meeting.invitees)
+          _attendeeRow(context, vm, invitee),
         if (admin.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 10),
@@ -300,13 +305,14 @@ class _DetailBody extends StatelessWidget {
     MeetingViewModel vm,
     MeetingInvitee invitee,
   ) {
+    final scheme = Theme.of(context).colorScheme;
     final status = invitee.attendance;
     final reason = invitee.makeup?.reason;
     final pending = status == AttendanceStatus.makeupPending;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: MeetingColors.line)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: scheme.outlineVariant)),
       ),
       child: Row(
         children: [
@@ -321,10 +327,10 @@ class _DetailBody extends StatelessWidget {
                   children: [
                     Text(
                       invitee.name,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
-                        color: MeetingColors.ink,
+                        color: scheme.onSurface,
                       ),
                     ),
                     MeetingPill(
@@ -338,10 +344,10 @@ class _DetailBody extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
                       reason,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10,
                         height: 1.5,
-                        color: MeetingColors.muted,
+                        color: scheme.onSurfaceVariant,
                       ),
                     ),
                   ),
@@ -357,7 +363,7 @@ class _DetailBody extends StatelessWidget {
                 invitee.userId,
                 approve: true,
               ),
-              style: meetingPrimaryStyle(),
+              style: meetingPrimaryStyle(context),
               child: const Text('通过'),
             ),
             const SizedBox(width: 6),
@@ -368,7 +374,7 @@ class _DetailBody extends StatelessWidget {
                 invitee.userId,
                 approve: false,
               ),
-              style: meetingOutlineStyle(),
+              style: meetingOutlineStyle(context),
               child: const Text('退回'),
             ),
           ],
@@ -383,6 +389,7 @@ class _DetailBody extends StatelessWidget {
     MeetingViewModel vm,
     MeetingStage stage,
   ) {
+    final scheme = Theme.of(context).colorScheme;
     final output = meeting.output;
     if (output != null) {
       return [
@@ -395,10 +402,10 @@ class _DetailBody extends StatelessWidget {
           children: [
             Text(
               output.content.isEmpty ? '未填写' : output.content,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 height: 1.55,
-                color: MeetingColors.muted,
+                color: scheme.onSurfaceVariant,
               ),
             ),
             MeetingKv(
@@ -600,6 +607,7 @@ class _OutputDialogState extends State<_OutputDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return MeetingDialogShell(
       title: '提交${widget.typeLabel}',
       fields: [
@@ -611,6 +619,7 @@ class _OutputDialogState extends State<_OutputDialog> {
           maxLength: 1500,
           style: const TextStyle(fontSize: 13, height: 1.5),
           decoration: meetingInputDecoration(
+            context,
             hint: widget.requiresContent ? '必填' : '选填',
           ),
         ),
@@ -622,7 +631,7 @@ class _OutputDialogState extends State<_OutputDialog> {
           minLines: 2,
           maxLength: 1500,
           style: const TextStyle(fontSize: 13, height: 1.5),
-          decoration: meetingInputDecoration(),
+          decoration: meetingInputDecoration(context),
         ),
         const SizedBox(height: 10),
         const MeetingFieldLabel('会后行动（选填）'),
@@ -632,26 +641,26 @@ class _OutputDialogState extends State<_OutputDialog> {
           minLines: 2,
           maxLength: 1500,
           style: const TextStyle(fontSize: 13, height: 1.5),
-          decoration: meetingInputDecoration(),
+          decoration: meetingInputDecoration(context),
         ),
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
               _error!,
-              style: const TextStyle(fontSize: 12, color: MeetingColors.bad),
+              style: TextStyle(fontSize: 12, color: scheme.error),
             ),
           ),
       ],
       actions: [
         OutlinedButton(
           onPressed: () => Navigator.of(context).pop(),
-          style: meetingOutlineStyle(),
+          style: meetingOutlineStyle(context),
           child: const Text('返回'),
         ),
         FilledButton(
           onPressed: _submit,
-          style: meetingPrimaryStyle(),
+          style: meetingPrimaryStyle(context),
           child: const Text('提交归档'),
         ),
       ],

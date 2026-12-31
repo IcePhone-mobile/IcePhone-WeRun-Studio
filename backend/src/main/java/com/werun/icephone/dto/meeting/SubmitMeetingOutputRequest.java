@@ -1,6 +1,5 @@
 package com.werun.icephone.dto.meeting;
 
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -16,13 +15,12 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class SubmitMeetingOutputRequest {
 
-    @NotBlank(message = "请填写产出内容")
-    @Size(max = 4000, message = "产出内容最多 4000 字")
+    @Size(max = 1500, message = "产出内容最多 1500 字")
     private String content;
 
-    @Size(max = 4000, message = "纪要最多 4000 字")
+    @Size(max = 1500, message = "纪要最多 1500 字")
     private String minutes;
 
-    @Size(max = 4000, message = "行动项最多 4000 字")
+    @Size(max = 1500, message = "行动项最多 1500 字")
     private String actions;
 }

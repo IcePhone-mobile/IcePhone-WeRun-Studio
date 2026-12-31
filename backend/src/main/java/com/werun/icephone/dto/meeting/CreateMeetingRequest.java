@@ -38,7 +38,7 @@ public class CreateMeetingRequest {
     private LocalDateTime endAt;
 
     @NotBlank(message = "请填写地点或线上链接")
-    @Size(max = 200, message = "地点最多 200 字")
+    @Size(max = 100, message = "地点或线上链接最多 100 字")
     private String venue;
 
     @NotBlank(message = "请填写议题")

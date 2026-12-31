@@ -12,8 +12,7 @@ String _candidateLabel(TaskCandidate candidate) {
   final department = member.department.isEmpty
       ? member.roleLabel
       : member.department;
-  final joining = candidate.willJoinProject ? ' · 将加入项目' : '';
-  return '${member.name} · $department$joining';
+  return '${member.name} · $department';
 }
 
 String? _validateTitle(String? value, String label) {
@@ -71,7 +70,7 @@ class _CreateProjectDialogState extends State<_CreateProjectDialog> {
   final _goal = TextEditingController();
   final _deliverable = TextEditingController();
   final String _requestId = _newRequestId('project');
-  late String _scope;
+  String? _scope;
   DateTime? _dueAt;
   final Set<String> _participants = <String>{};
   List<TaskCandidate> _candidates = const [];
@@ -82,8 +81,20 @@ class _CreateProjectDialogState extends State<_CreateProjectDialog> {
   @override
   void initState() {
     super.initState();
-    _scope = widget.isTeacher ? '合作项目' : (widget.leadDepartment ?? 'WeRun');
+    _scope = widget.isTeacher ? null : (widget.leadDepartment ?? 'WeRun');
     _loadCandidates();
+  }
+
+  List<TaskCandidate> get _filteredCandidates {
+    final scope = _scope;
+    if (scope == null || scope.isEmpty) return const [];
+    if (scope == '合作项目') return _candidates;
+    return _candidates.where((c) {
+      final org = c.member.organization.isNotEmpty
+          ? c.member.organization
+          : c.member.department;
+      return org == scope;
+    }).toList();
   }
 
   @override
@@ -127,6 +138,10 @@ class _CreateProjectDialogState extends State<_CreateProjectDialog> {
     FocusScope.of(context).unfocus();
     setState(() => _error = null);
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_scope == null || _scope!.isEmpty) {
+      setState(() => _error = '请选择项目归属');
+      return;
+    }
     if (_dueAt == null) {
       setState(() => _error = '请选择项目截止时间');
       return;
@@ -144,7 +159,7 @@ class _CreateProjectDialogState extends State<_CreateProjectDialog> {
         title: _title.text,
         goal: _goal.text,
         deliverable: _deliverable.text,
-        scope: _scope,
+        scope: _scope!,
         dueAt: _dueAt!,
         participantIds: _participants.toList(),
         requestId: _requestId,
@@ -162,7 +177,7 @@ class _CreateProjectDialogState extends State<_CreateProjectDialog> {
         final error = _error ?? widget.vm.actionError;
         return TaskDialogShell(
           title: '新建项目',
-          subtitle: widget.isTeacher ? '教师可跨部门组建项目成员' : '部门负责人仅可组建本部门项目',
+          subtitle: widget.isTeacher ? '部门项目限本部门学生，合作项目可选两部门学生' : '部门负责人仅可组建本部门项目',
           busy: busy,
           actions: [
             TextButton(
@@ -190,6 +205,7 @@ class _CreateProjectDialogState extends State<_CreateProjectDialog> {
                   initialValue: _scope,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: '项目归属'),
+                  hint: const Text('请选择项目归属'),
                   items: const ['IcePhone', 'WeRun', '合作项目']
                       .map(
                         (scope) => DropdownMenuItem<String>(
@@ -200,7 +216,17 @@ class _CreateProjectDialogState extends State<_CreateProjectDialog> {
                       .toList(),
                   onChanged: widget.isTeacher
                       ? (value) {
-                          if (value != null) setState(() => _scope = value);
+                          if (value != null) {
+                            setState(() {
+                              _scope = value;
+                              final allowedIds = _filteredCandidates
+                                  .map((c) => c.member.id)
+                                  .toSet();
+                              _participants.removeWhere(
+                                (id) => !allowedIds.contains(id),
+                              );
+                            });
+                          }
                         }
                       : null,
                 ),
@@ -272,9 +298,17 @@ class _CreateProjectDialogState extends State<_CreateProjectDialog> {
         ],
       );
     }
-    if (_candidates.isEmpty) {
+    if (_scope == null || _scope!.isEmpty) {
       return Text(
-        '暂无可选成员，请确认当前账号的指派范围。',
+        '请先选择项目归属后再选择参与成员。',
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+      );
+    }
+    final filtered = _filteredCandidates;
+    if (filtered.isEmpty) {
+      return Text(
+        '暂无可选成员，请确认当前归属范围。',
         style: Theme.of(context).textTheme.bodySmall
             ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
       );
@@ -282,7 +316,7 @@ class _CreateProjectDialogState extends State<_CreateProjectDialog> {
     return Wrap(
       spacing: 8,
       runSpacing: 8,
-      children: _candidates.map((candidate) {
+      children: filtered.map((candidate) {
         final member = candidate.member;
         final selected = _participants.contains(member.id);
         return FilterChip(
@@ -639,7 +673,7 @@ class _CreateStandaloneTaskDialogState
   final _goal = TextEditingController();
   final _deliverable = TextEditingController();
   final String _requestId = _newRequestId('standalone');
-  late String _scope;
+  String? _scope;
   DateTime? _dueAt;
   String? _assigneeId;
   List<TaskCandidate> _candidates = const [];
@@ -651,9 +685,20 @@ class _CreateStandaloneTaskDialogState
   void initState() {
     super.initState();
     _scope = widget.isTeacher
-        ? 'WeRun'
+        ? null
         : (widget.leadDepartment == 'IcePhone' ? 'IcePhone' : 'WeRun');
     _loadCandidates();
+  }
+
+  List<TaskCandidate> get _filteredCandidates {
+    final scope = _scope;
+    if (scope == null || scope.isEmpty) return const [];
+    return _candidates.where((c) {
+      final org = c.member.organization.isNotEmpty
+          ? c.member.organization
+          : c.member.department;
+      return org == scope;
+    }).toList();
   }
 
   @override
@@ -697,6 +742,10 @@ class _CreateStandaloneTaskDialogState
     FocusScope.of(context).unfocus();
     setState(() => _error = null);
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_scope == null || _scope!.isEmpty) {
+      setState(() => _error = '请选择任务归属');
+      return;
+    }
     if (_dueAt == null) {
       setState(() => _error = '请选择任务截止时间');
       return;
@@ -715,7 +764,7 @@ class _CreateStandaloneTaskDialogState
         goal: _goal.text,
         deliverable: _deliverable.text,
         dueAt: _dueAt!,
-        scope: _scope,
+        scope: _scope!,
         assigneeId: _assigneeId!,
         requestId: _requestId,
       ),
@@ -760,6 +809,7 @@ class _CreateStandaloneTaskDialogState
                   initialValue: _scope,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: '任务归属'),
+                  hint: const Text('请选择任务归属'),
                   items: const ['IcePhone', 'WeRun']
                       .map(
                         (scope) => DropdownMenuItem<String>(
@@ -770,7 +820,18 @@ class _CreateStandaloneTaskDialogState
                       .toList(),
                   onChanged: widget.isTeacher
                       ? (value) {
-                          if (value != null) setState(() => _scope = value);
+                          if (value != null) {
+                            setState(() {
+                              _scope = value;
+                              final allowedIds = _filteredCandidates
+                                  .map((c) => c.member.id)
+                                  .toSet();
+                              if (_assigneeId != null &&
+                                  !allowedIds.contains(_assigneeId)) {
+                                _assigneeId = null;
+                              }
+                            });
+                          }
                         }
                       : null,
                 ),
@@ -836,19 +897,28 @@ class _CreateStandaloneTaskDialogState
         ],
       );
     }
-    if (_candidates.isEmpty) {
+    if (_scope == null || _scope!.isEmpty) {
       return Text(
-        '暂无可指派成员，请联系管理员确认账号信息。',
+        '请先选择任务归属后再选择执行人。',
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+      );
+    }
+    final filtered = _filteredCandidates;
+    if (filtered.isEmpty) {
+      return Text(
+        '当前部门暂无可指派成员，请联系管理员确认账号信息。',
         style: Theme.of(context).textTheme.bodySmall
             ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
       );
     }
     return DropdownButtonFormField<String>(
+      key: ValueKey('standalone-assignee-$_scope'),
       initialValue: _assigneeId,
       isExpanded: true,
       decoration: const InputDecoration(labelText: '执行人'),
       hint: const Text('请选择执行人'),
-      items: _candidates
+      items: filtered
           .map(
             (candidate) => DropdownMenuItem<String>(
               value: candidate.member.id,

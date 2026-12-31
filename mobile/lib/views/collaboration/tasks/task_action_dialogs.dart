@@ -537,7 +537,7 @@ class _TransferTaskDialogState extends State<_TransferTaskDialog> {
     final department = member.department.isEmpty
         ? member.roleLabel
         : member.department;
-    return '${member.name} · $department${candidate.willJoinProject ? ' · 将加入项目' : ''}';
+    return '${member.name} · $department';
   }
 
   @override
