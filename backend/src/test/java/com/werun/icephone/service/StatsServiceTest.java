@@ -24,6 +24,9 @@ class StatsServiceTest {
     @Autowired
     private StatsService statsService;
 
+    @Autowired
+    private com.werun.icephone.mapper.UserMapper userMapper;
+
     @Test
     @DisplayName("教师查询月度发帖统计大盘：正确聚合全部学生的发帖与获赞并按发帖量排行")
     void testGetMonthlyStats() {
@@ -130,5 +133,27 @@ class StatsServiceTest {
         assertThrows(BusinessException.class, () ->
                 statsService.exportMonthlyStatsCsv("2026-10", null, "u_student_1")
         );
+    }
+
+    @Test
+    @DisplayName("CSV 导出防御公式注入：=、+、@、多字符- 前缀单引号转义")
+    void testExportCsvNeutralizesFormulaInjection() {
+        userMapper.insert(com.werun.icephone.entity.UserEntity.builder()
+                .id("u_csv_formula_test")
+                .phone("13899990000")
+                .password("dummy-hash")
+                .name("=SUM(1+1)")
+                .gender(1)
+                .role("STUDENT")
+                .organization("WeRun")
+                .subDepartment("前端")
+                .studentOrTeacherId("+12345")
+                .build());
+
+        String csv = new String(
+                statsService.exportMonthlyStatsCsv("2026-10", "WeRun", "u_teacher_1"),
+                StandardCharsets.UTF_8);
+        assertTrue(csv.contains("\"'=SUM(1+1)\""));
+        assertTrue(csv.contains("\"'+12345\""));
     }
 }

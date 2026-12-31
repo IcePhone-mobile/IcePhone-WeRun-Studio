@@ -293,9 +293,19 @@ public class StatsServiceImpl implements StatsService {
         if (text == null) {
             return "\"\"";
         }
-        if (text.contains(",") || text.contains("\"") || text.contains("\n") || text.contains("\r")) {
-            return "\"" + text.replace("\"", "\"\"") + "\"";
+        String safe = text;
+        if (!safe.isEmpty()) {
+            char first = safe.charAt(0);
+            boolean formulaTrigger = first == '=' || first == '+' || first == '@'
+                    || first == '\t' || first == '\r'
+                    || (first == '-' && safe.length() > 1);
+            if (formulaTrigger) {
+                safe = "'" + safe;
+            }
         }
-        return "\"" + text + "\"";
+        if (safe.contains(",") || safe.contains("\"") || safe.contains("\n") || safe.contains("\r")) {
+            return "\"" + safe.replace("\"", "\"\"") + "\"";
+        }
+        return "\"" + safe + "\"";
     }
 }
