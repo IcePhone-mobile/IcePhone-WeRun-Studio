@@ -130,7 +130,10 @@ class TaskDialogShell extends StatelessWidget {
       ),
       content: SizedBox(
         width: 500,
-        child: SingleChildScrollView(child: content),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.only(top: 10, bottom: 8),
+          child: content,
+        ),
       ),
       actions: actions,
     );

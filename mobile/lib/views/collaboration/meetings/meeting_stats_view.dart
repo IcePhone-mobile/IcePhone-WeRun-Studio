@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:icephone_mobile/data/models/meeting_stats_model.dart';
 import 'package:icephone_mobile/data/repositories/meeting_repository.dart';
+import 'package:icephone_mobile/viewmodels/meeting_viewmodel.dart';
 import 'package:icephone_mobile/views/collaboration/meetings/meeting_detail_view.dart';
 import 'package:icephone_mobile/views/collaboration/meetings/meeting_widgets.dart';
-import 'package:icephone_mobile/viewmodels/meeting_viewmodel.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -40,7 +40,8 @@ enum _StatsRange {
 
 class _MeetingStatsViewState extends State<MeetingStatsView> {
   _StatsRange _range = _StatsRange.days90;
-  late String _department = widget.actor.isTeacher ? 'ALL' : widget.actor.department;
+  late String _department =
+      widget.actor.isTeacher ? 'ALL' : widget.actor.department;
   MeetingStats? _stats;
   bool _isLoading = false;
   String? _error;
@@ -55,7 +56,10 @@ class _MeetingStatsViewState extends State<MeetingStatsView> {
     final now = DateTime.now();
     switch (_range) {
       case _StatsRange.month:
-        return (DateTime(now.year, now.month, 1), DateTime(now.year, now.month, now.day));
+        return (
+          DateTime(now.year, now.month, 1),
+          DateTime(now.year, now.month, now.day),
+        );
       case _StatsRange.days90:
         return (
           DateTime(now.year, now.month, now.day).subtract(const Duration(days: 89)),
@@ -91,8 +95,9 @@ class _MeetingStatsViewState extends State<MeetingStatsView> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor: MeetingColors.surface,
+      backgroundColor: scheme.surface,
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -114,21 +119,22 @@ class _MeetingStatsViewState extends State<MeetingStatsView> {
   }
 
   Widget _header(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 8, 16, 4),
       child: Row(
         children: [
           IconButton(
             onPressed: () => Navigator.of(context).maybePop(),
-            icon: const Icon(Icons.arrow_back, size: 20, color: MeetingColors.ink),
+            icon: Icon(Icons.arrow_back, size: 20, color: scheme.onSurface),
           ),
-          const Expanded(
+          Expanded(
             child: Text(
               '会议统计',
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w800,
-                color: MeetingColors.ink,
+                color: scheme.onSurface,
                 letterSpacing: -0.3,
               ),
             ),
@@ -137,15 +143,16 @@ class _MeetingStatsViewState extends State<MeetingStatsView> {
             DropdownButton<String>(
               value: _department,
               underline: const SizedBox.shrink(),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
-                color: MeetingColors.sub,
+                color: scheme.onSurfaceVariant,
               ),
               items: const [
-                DropdownMenuItem(value: 'ALL', child: Text('全部部门')),
+                DropdownMenuItem(value: 'ALL', child: Text('全部')),
                 DropdownMenuItem(value: 'WeRun', child: Text('WeRun')),
                 DropdownMenuItem(value: 'IcePhone', child: Text('IcePhone')),
+                DropdownMenuItem(value: '实验室', child: Text('实验室')),
               ],
               onChanged: (value) {
                 if (value == null || value == _department) return;
@@ -159,6 +166,7 @@ class _MeetingStatsViewState extends State<MeetingStatsView> {
   }
 
   List<Widget> _body(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final stats = _stats;
     if (_isLoading && stats == null) {
       return const [
@@ -175,7 +183,7 @@ class _MeetingStatsViewState extends State<MeetingStatsView> {
           alignment: Alignment.centerLeft,
           child: OutlinedButton(
             onPressed: _load,
-            style: meetingOutlineStyle(),
+            style: meetingOutlineStyle(context),
             child: const Text('重试'),
           ),
         ),
@@ -184,42 +192,43 @@ class _MeetingStatsViewState extends State<MeetingStatsView> {
     final data = stats ?? const MeetingStats();
 
     return [
-      _rangeChips(),
+      _rangeChips(context),
       MeetingPanel(
         title: '部门概览',
         trailing: Text(
           data.department.isEmpty || data.department == 'ALL'
               ? '全部部门'
               : data.department,
-          style: const TextStyle(fontSize: 11, color: MeetingColors.faint),
+          style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
         ),
         children: [
           Text(
             data.rangeLabel,
-            style: const TextStyle(fontSize: 10.5, color: MeetingColors.muted),
+            style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant),
           ),
           const SizedBox(height: 10),
           Row(
             children: [
-              _metric('场次', '${data.sessions}'),
-              _metric('已结束', '${data.finishedSessions}'),
-              _metric('应到人次', '${data.expectedAttendances}'),
+              _metric(context, '场次', '${data.sessions}'),
+              _metric(context, '已结束', '${data.finishedSessions}'),
+              _metric(context, '应到人次', '${data.expectedAttendances}'),
             ],
           ),
           const SizedBox(height: 10),
           Row(
             children: [
-              _metric('正常签到', '${data.normalCheckins}'),
-              _metric('补签通过', '${data.makeupCheckins}'),
-              _metric('出席率', data.attendanceRateLabel, strong: true),
+              _metric(context, '正常签到', '${data.normalCheckins}'),
+              _metric(context, '补签通过', '${data.makeupCheckins}'),
+              _metric(context, '出席率', data.attendanceRateLabel, strong: true),
             ],
           ),
           const SizedBox(height: 10),
           Row(
             children: [
-              _metric('应交产出', '${data.outputRequired}'),
-              _metric('已归档', '${data.outputArchived}'),
+              _metric(context, '应交产出', '${data.outputRequired}'),
+              _metric(context, '已归档', '${data.outputArchived}'),
               _metric(
+                context,
                 '归档率',
                 data.outputRequired == 0
                     ? '—'
@@ -229,9 +238,13 @@ class _MeetingStatsViewState extends State<MeetingStatsView> {
             ],
           ),
           const SizedBox(height: 10),
-          const Text(
+          Text(
             '口径：取消不计场次；出席与产出只算已结束且未取消的会议；会前请假不计应到，未回应仍计入。',
-            style: TextStyle(fontSize: 10, height: 1.6, color: MeetingColors.faint),
+            style: TextStyle(
+              fontSize: 10,
+              height: 1.6,
+              color: scheme.onSurfaceVariant,
+            ),
           ),
         ],
       ),
@@ -246,7 +259,8 @@ class _MeetingStatsViewState extends State<MeetingStatsView> {
     ];
   }
 
-  Widget _rangeChips() {
+  Widget _rangeChips(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: 9),
       child: Row(
@@ -261,11 +275,13 @@ class _MeetingStatsViewState extends State<MeetingStatsView> {
                 labelStyle: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
-                  color: _range == range ? Colors.white : MeetingColors.sub,
+                  color: _range == range
+                      ? scheme.onPrimary
+                      : scheme.onSurfaceVariant,
                 ),
-                selectedColor: MeetingColors.primary,
-                backgroundColor: MeetingColors.card,
-                side: const BorderSide(color: MeetingColors.line),
+                selectedColor: scheme.primary,
+                backgroundColor: scheme.surfaceContainer,
+                side: BorderSide(color: scheme.outlineVariant),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 onSelected: (_) {
                   if (_range == range) return;
@@ -280,7 +296,13 @@ class _MeetingStatsViewState extends State<MeetingStatsView> {
     );
   }
 
-  Widget _metric(String label, String value, {bool strong = false}) {
+  Widget _metric(
+    BuildContext context,
+    String label,
+    String value, {
+    bool strong = false,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
     return Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -291,13 +313,13 @@ class _MeetingStatsViewState extends State<MeetingStatsView> {
               fontSize: strong ? 19 : 16,
               height: 1.2,
               fontWeight: FontWeight.w800,
-              color: strong ? MeetingColors.primary : MeetingColors.ink,
+              color: strong ? scheme.primary : scheme.onSurface,
             ),
           ),
           const SizedBox(height: 2),
           Text(
             label,
-            style: const TextStyle(fontSize: 10, color: MeetingColors.muted),
+            style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant),
           ),
         ],
       ),

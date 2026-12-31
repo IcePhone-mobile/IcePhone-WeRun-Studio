@@ -2,62 +2,41 @@ import 'package:flutter/material.dart';
 import 'package:icephone_mobile/data/models/meeting_model.dart';
 import 'package:intl/intl.dart';
 
-/// 会议模块色板，取值与 docs/prototypes/lab-workspace 原型一致
-class MeetingColors {
-  const MeetingColors._();
-
-  static const ink = Color(0xFF0F172A);
-  static const sub = Color(0xFF334155);
-  static const muted = Color(0xFF52637A);
-  static const faint = Color(0xFF687990);
-  static const line = Color(0xFFE2E8F0);
-  static const lineStrong = Color(0xFFCBD5E1);
-  static const surface = Color(0xFFF8FAFC);
-  static const card = Color(0xFFFFFFFF);
-  static const soft = Color(0xFFF1F5F9);
-  static const primary = Color(0xFF1E3A8A);
-  static const primarySoft = Color(0xFFE7EFFE);
-  static const primaryLine = Color(0xFFD1DFF7);
-  static const teal = Color(0xFF115E59);
-  static const tealSoft = Color(0xFFE5F4F1);
-  static const warn = Color(0xFF925221);
-  static const warnSoft = Color(0xFFFFF2E5);
-  static const bad = Color(0xFFA63E32);
-  static const badSoft = Color(0xFFFCECE9);
-  static const focus = Color(0xFF4168B0);
-}
-
-/// 原型里的 pill 色调
+/// 胶囊与提示色调（由当前主题 ColorScheme 动态解析，适配浅/深色）
 enum MeetingTone { blue, teal, amber, gray, red }
 
 extension MeetingToneStyle on MeetingTone {
-  Color get foreground {
+  Color foreground(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final isDark = scheme.brightness == Brightness.dark;
     switch (this) {
       case MeetingTone.blue:
-        return MeetingColors.primary;
+        return scheme.primary;
       case MeetingTone.teal:
-        return MeetingColors.teal;
+        return scheme.onTertiaryContainer;
       case MeetingTone.amber:
-        return MeetingColors.warn;
+        return isDark ? const Color(0xFFFCD34D) : const Color(0xFF925221);
       case MeetingTone.gray:
-        return MeetingColors.muted;
+        return scheme.onSurfaceVariant;
       case MeetingTone.red:
-        return MeetingColors.bad;
+        return scheme.error;
     }
   }
 
-  Color get background {
+  Color background(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final isDark = scheme.brightness == Brightness.dark;
     switch (this) {
       case MeetingTone.blue:
-        return MeetingColors.primarySoft;
+        return scheme.primaryContainer;
       case MeetingTone.teal:
-        return MeetingColors.tealSoft;
+        return scheme.tertiaryContainer;
       case MeetingTone.amber:
-        return MeetingColors.warnSoft;
+        return isDark ? const Color(0xFF451A03) : const Color(0xFFFFF2E5);
       case MeetingTone.gray:
-        return MeetingColors.soft;
+        return scheme.surfaceContainerHigh;
       case MeetingTone.red:
-        return MeetingColors.badSoft;
+        return scheme.error.withValues(alpha: isDark ? 0.22 : 0.12);
     }
   }
 }
@@ -105,8 +84,7 @@ String meetingSpan(MeetingModel meeting) {
   return '${DateFormat('yyyy-MM-dd HH:mm').format(meeting.startAt)} — $end';
 }
 
-String meetingStamp(DateTime time) =>
-    DateFormat('MM-dd HH:mm').format(time);
+String meetingStamp(DateTime time) => DateFormat('MM-dd HH:mm').format(time);
 
 String meetingDateTime(DateTime time) =>
     DateFormat('yyyy/MM/dd HH:mm').format(time);
@@ -123,7 +101,7 @@ class MeetingPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
       decoration: BoxDecoration(
-        color: tone.background,
+        color: tone.background(context),
         borderRadius: BorderRadius.circular(99),
       ),
       child: Text(
@@ -132,7 +110,7 @@ class MeetingPill extends StatelessWidget {
           fontSize: 10,
           height: 1.3,
           fontWeight: FontWeight.w700,
-          color: tone.foreground,
+          color: tone.foreground(context),
         ),
       ),
     );
@@ -148,6 +126,7 @@ class MeetingSectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(top: 16, bottom: 8),
       child: Row(
@@ -155,10 +134,10 @@ class MeetingSectionTitle extends StatelessWidget {
           Expanded(
             child: Text(
               title,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
-                color: MeetingColors.ink,
+                color: scheme.onSurface,
                 letterSpacing: -0.3,
               ),
             ),
@@ -166,7 +145,7 @@ class MeetingSectionTitle extends StatelessWidget {
           if (trailing != null)
             Text(
               trailing!,
-              style: const TextStyle(fontSize: 11, color: MeetingColors.faint),
+              style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
             ),
         ],
       ),
@@ -174,7 +153,7 @@ class MeetingSectionTitle extends StatelessWidget {
   }
 }
 
-/// 白色圆角面板
+/// 卡片面板
 class MeetingPanel extends StatelessWidget {
   final String? title;
   final Widget? trailing;
@@ -189,13 +168,14 @@ class MeetingPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 9),
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
-        color: MeetingColors.card,
-        border: Border.all(color: MeetingColors.line),
+        color: scheme.surfaceContainer,
+        border: Border.all(color: scheme.outlineVariant),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
@@ -210,10 +190,10 @@ class MeetingPanel extends StatelessWidget {
                   Expanded(
                     child: Text(
                       title!,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
-                        color: MeetingColors.ink,
+                        color: scheme.onSurface,
                       ),
                     ),
                   ),
@@ -236,6 +216,7 @@ class MeetingKv extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Column(
@@ -250,10 +231,10 @@ class MeetingKv extends StatelessWidget {
                     constraints: const BoxConstraints(minWidth: 63),
                     child: Text(
                       rows[i].$1,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         height: 1.45,
-                        color: MeetingColors.muted,
+                        color: scheme.onSurfaceVariant,
                       ),
                     ),
                   ),
@@ -261,10 +242,10 @@ class MeetingKv extends StatelessWidget {
                   Expanded(
                     child: Text(
                       rows[i].$2,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         height: 1.45,
-                        color: MeetingColors.ink,
+                        color: scheme.onSurface,
                       ),
                     ),
                   ),
@@ -302,8 +283,9 @@ class MeetingItemTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Material(
-      color: MeetingColors.card,
+      color: scheme.surfaceContainer,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: onTap,
@@ -312,7 +294,7 @@ class MeetingItemTile extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 70),
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
           decoration: BoxDecoration(
-            border: Border.all(color: MeetingColors.line),
+            border: Border.all(color: scheme.outlineVariant),
             borderRadius: BorderRadius.circular(14),
           ),
           child: Row(
@@ -321,10 +303,10 @@ class MeetingItemTile extends StatelessWidget {
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: tone.background,
+                  color: tone.background(context),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(icon, size: 18, color: tone.foreground),
+                child: Icon(icon, size: 18, color: tone.foreground(context)),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -336,11 +318,11 @@ class MeetingItemTile extends StatelessWidget {
                       title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         height: 1.35,
                         fontWeight: FontWeight.w700,
-                        color: MeetingColors.ink,
+                        color: scheme.onSurface,
                       ),
                     ),
                     const SizedBox(height: 3),
@@ -348,20 +330,20 @@ class MeetingItemTile extends StatelessWidget {
                       source,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10.5,
                         height: 1.5,
-                        color: MeetingColors.muted,
+                        color: scheme.onSurfaceVariant,
                       ),
                     ),
                     Text(
                       meta,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10.5,
                         height: 1.5,
-                        color: MeetingColors.muted,
+                        color: scheme.onSurfaceVariant,
                       ),
                     ),
                   ],
@@ -370,10 +352,10 @@ class MeetingItemTile extends StatelessWidget {
               const SizedBox(width: 8),
               MeetingPill(text: tag, tone: tagTone),
               const SizedBox(width: 4),
-              const Icon(
+              Icon(
                 Icons.chevron_right,
                 size: 15,
-                color: MeetingColors.faint,
+                color: scheme.onSurfaceVariant,
               ),
             ],
           ),
@@ -391,6 +373,7 @@ class MeetingTimeline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -401,9 +384,9 @@ class MeetingTimeline extends StatelessWidget {
               Container(
                 margin: const EdgeInsets.only(left: 3),
                 padding: const EdgeInsets.fromLTRB(13, 5, 0, 8),
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   border: Border(
-                    left: BorderSide(color: MeetingColors.line),
+                    left: BorderSide(color: scheme.outlineVariant),
                   ),
                 ),
                 child: Column(
@@ -411,10 +394,10 @@ class MeetingTimeline extends StatelessWidget {
                   children: [
                     Text(
                       log.label,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         height: 1.4,
-                        color: MeetingColors.ink,
+                        color: scheme.onSurface,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -424,10 +407,10 @@ class MeetingTimeline extends StatelessWidget {
                         if (log.actorName.isNotEmpty) log.actorName,
                         if (log.detail.isNotEmpty) log.detail,
                       ].join(' · '),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10,
                         height: 1.5,
-                        color: MeetingColors.muted,
+                        color: scheme.onSurfaceVariant,
                       ),
                     ),
                   ],
@@ -439,8 +422,8 @@ class MeetingTimeline extends StatelessWidget {
                 child: Container(
                   width: 6,
                   height: 6,
-                  decoration: const BoxDecoration(
-                    color: MeetingColors.focus,
+                  decoration: BoxDecoration(
+                    color: scheme.primary,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -452,7 +435,7 @@ class MeetingTimeline extends StatelessWidget {
   }
 }
 
-/// 虚线上框空态
+/// 虚线边框空态
 class MeetingEmpty extends StatelessWidget {
   final String title;
   final String? subtitle;
@@ -461,11 +444,9 @@ class MeetingEmpty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return CustomPaint(
-      painter: _DashedBorderPainter(
-        color: MeetingColors.lineStrong,
-        radius: 14,
-      ),
+      painter: _DashedBorderPainter(color: scheme.outline, radius: 14),
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 21),
@@ -473,19 +454,19 @@ class MeetingEmpty extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               Icons.calendar_today_outlined,
               size: 20,
-              color: MeetingColors.focus,
+              color: scheme.primary,
             ),
             const SizedBox(height: 4),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: MeetingColors.sub,
+                color: scheme.onSurface,
               ),
             ),
             if (subtitle != null) ...[
@@ -493,10 +474,10 @@ class MeetingEmpty extends StatelessWidget {
               Text(
                 subtitle!,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11,
                   height: 1.5,
-                  color: MeetingColors.muted,
+                  color: scheme.onSurfaceVariant,
                 ),
               ),
             ],
@@ -516,15 +497,16 @@ class MeetingNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final tinted = tone != MeetingTone.gray;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 9),
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
       decoration: BoxDecoration(
-        color: tinted ? tone.background : MeetingColors.soft,
+        color: tinted ? tone.background(context) : scheme.surfaceContainerHigh,
         border: Border.all(
-          color: tinted ? Colors.transparent : MeetingColors.line,
+          color: tinted ? Colors.transparent : scheme.outlineVariant,
         ),
         borderRadius: BorderRadius.circular(12),
       ),
@@ -533,7 +515,7 @@ class MeetingNote extends StatelessWidget {
         style: TextStyle(
           fontSize: 12,
           height: 1.6,
-          color: tinted ? tone.foreground : MeetingColors.muted,
+          color: tinted ? tone.foreground(context) : scheme.onSurfaceVariant,
         ),
       ),
     );
@@ -554,10 +536,7 @@ class _DashedBorderPainter extends CustomPainter {
       ..strokeWidth = 1;
     final path = Path()
       ..addRRect(
-        RRect.fromRectAndRadius(
-          Offset.zero & size,
-          Radius.circular(radius),
-        ),
+        RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)),
       );
     for (final metric in path.computeMetrics()) {
       var distance = 0.0;
@@ -578,10 +557,11 @@ class _DashedBorderPainter extends CustomPainter {
 }
 
 /// 主按钮（小）
-ButtonStyle meetingPrimaryStyle({bool small = true}) {
+ButtonStyle meetingPrimaryStyle(BuildContext context, {bool small = true}) {
+  final scheme = Theme.of(context).colorScheme;
   return FilledButton.styleFrom(
-    backgroundColor: MeetingColors.primary,
-    foregroundColor: Colors.white,
+    backgroundColor: scheme.primary,
+    foregroundColor: scheme.onPrimary,
     elevation: 0,
     minimumSize: Size(0, small ? 36 : 42),
     padding: EdgeInsets.symmetric(horizontal: small ? 12 : 16),
@@ -591,14 +571,22 @@ ButtonStyle meetingPrimaryStyle({bool small = true}) {
 }
 
 /// 次要按钮（小）
-ButtonStyle meetingOutlineStyle({bool small = true, Color? color}) {
-  final tone = color ?? MeetingColors.sub;
+ButtonStyle meetingOutlineStyle(
+  BuildContext context, {
+  bool small = true,
+  Color? color,
+}) {
+  final scheme = Theme.of(context).colorScheme;
+  final tone = color ?? scheme.onSurface;
+  final isError = tone == scheme.error;
   return OutlinedButton.styleFrom(
     foregroundColor: tone,
     minimumSize: Size(0, small ? 36 : 42),
     padding: EdgeInsets.symmetric(horizontal: small ? 12 : 16),
     textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-    side: BorderSide(color: tone == MeetingColors.bad ? MeetingColors.badSoft : MeetingColors.lineStrong),
+    side: BorderSide(
+      color: isError ? scheme.error.withValues(alpha: 0.4) : scheme.outline,
+    ),
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
   );
 }
@@ -611,45 +599,47 @@ class MeetingFieldLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Text(
         text,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w700,
-          color: MeetingColors.sub,
+          color: scheme.onSurface,
         ),
       ),
     );
   }
 }
 
-InputDecoration meetingInputDecoration({String? hint}) {
+InputDecoration meetingInputDecoration(BuildContext context, {String? hint}) {
+  final scheme = Theme.of(context).colorScheme;
   return InputDecoration(
     hintText: hint,
     counterText: '',
-    hintStyle: const TextStyle(fontSize: 13, color: MeetingColors.faint),
+    hintStyle: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
     isDense: true,
     filled: true,
-    fillColor: MeetingColors.card,
+    fillColor: scheme.surfaceContainer,
     contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
     border: OutlineInputBorder(
       borderRadius: BorderRadius.circular(8),
-      borderSide: const BorderSide(color: MeetingColors.lineStrong),
+      borderSide: BorderSide(color: scheme.outline),
     ),
     enabledBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(8),
-      borderSide: const BorderSide(color: MeetingColors.lineStrong),
+      borderSide: BorderSide(color: scheme.outline),
     ),
     focusedBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(8),
-      borderSide: const BorderSide(color: MeetingColors.focus, width: 1.6),
+      borderSide: BorderSide(color: scheme.primary, width: 1.6),
     ),
   );
 }
 
-/// 原型风格的弹窗外壳
+/// 通用弹窗外壳
 class MeetingDialogShell extends StatelessWidget {
   final String title;
   final List<Widget> fields;
@@ -664,12 +654,13 @@ class MeetingDialogShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Dialog(
-      backgroundColor: MeetingColors.surface,
+      backgroundColor: scheme.surface,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: MeetingColors.line),
+        side: BorderSide(color: scheme.outlineVariant),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 398, maxHeight: 620),
@@ -681,11 +672,11 @@ class MeetingDialogShell extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 19,
                   height: 1.25,
                   fontWeight: FontWeight.w700,
-                  color: MeetingColors.ink,
+                  color: scheme.onSurface,
                   letterSpacing: -0.3,
                 ),
               ),
@@ -709,7 +700,6 @@ class MeetingDialogShell extends StatelessWidget {
   }
 }
 
-/// 输入原因的通用弹窗
 /// 输入原因的通用弹窗
 Future<String?> showMeetingTextDialog(
   BuildContext context, {
@@ -769,13 +759,13 @@ class _MeetingTextDialogState extends State<_MeetingTextDialog> {
           minLines: 3,
           maxLength: 1500,
           style: const TextStyle(fontSize: 13, height: 1.5),
-          decoration: meetingInputDecoration(hint: widget.hint),
+          decoration: meetingInputDecoration(context, hint: widget.hint),
         ),
       ],
       actions: [
         OutlinedButton(
           onPressed: () => Navigator.of(context).pop(),
-          style: meetingOutlineStyle(),
+          style: meetingOutlineStyle(context),
           child: const Text('返回'),
         ),
         FilledButton(
@@ -787,13 +777,14 @@ class _MeetingTextDialogState extends State<_MeetingTextDialog> {
             }
             Navigator.of(context).pop(text);
           },
-          style: meetingPrimaryStyle(),
+          style: meetingPrimaryStyle(context),
           child: Text(widget.confirmText),
         ),
       ],
     );
   }
 }
+
 void showMeetingSnack(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()

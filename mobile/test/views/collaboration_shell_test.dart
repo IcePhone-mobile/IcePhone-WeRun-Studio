@@ -5,8 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:icephone_mobile/core/theme/app_theme.dart';
 import 'package:icephone_mobile/data/mock/mock_auth_repository.dart';
 import 'package:icephone_mobile/data/mock/mock_data.dart';
+import 'package:icephone_mobile/data/mock/mock_meeting_repository.dart';
 import 'package:icephone_mobile/data/mock/mock_task_repository.dart';
 import 'package:icephone_mobile/data/models/user_model.dart';
+import 'package:icephone_mobile/data/repositories/meeting_repository.dart';
 import 'package:icephone_mobile/data/repositories/task_repository.dart';
 import 'package:icephone_mobile/main.dart';
 import 'package:icephone_mobile/viewmodels/auth_viewmodel.dart';
@@ -34,6 +36,9 @@ void main() {
             ),
             Provider<ITaskRepository>.value(
               value: MockTaskRepository(viewerId: 'u_student_1'),
+            ),
+            Provider<IMeetingRepository>.value(
+              value: MockMeetingRepository(),
             ),
           ],
           child: MaterialApp(
