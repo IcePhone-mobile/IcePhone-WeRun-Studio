@@ -1,6 +1,6 @@
 # IcePhone / WeRun Studio 后端服务接口文档
 
-> **版本**：v1.3.0 (新增实验室协作任务模块)
+> **版本**：v1.4.0 (补全会议预约与协作通知中心接口)
 > **服务协议**：HTTP/1.1 & WebSocket (RFC 6455)  
 > **基础请求地址**：`http://localhost:8088`  
 > **WebSocket 网关地址**：`ws://localhost:8088/ws/chat`  
@@ -62,7 +62,14 @@
   - [8.3 核心视图与状态机](#83-核心视图与状态机)
   - [8.4 任务统计口径](#84-任务统计口径)
   - [8.5 联调示例](#85-联调示例)
-- [九、 常用调试脚本与用例](#九-常用调试脚本与用例)
+- [九、 会议预约模块 (`/api/meetings`)](#九-会议预约模块-apimeetings)
+  - [9.1 范围、权限与文本/时间规则](#91-范围权限与文本时间规则)
+  - [9.2 接口清单](#92-接口清单)
+  - [9.3 统计口径与示例](#93-统计口径与示例)
+- [十、 协作通知中心模块 (`/api/notifications`)](#十-协作通知中心模块-apinotifications)
+  - [10.1 接口清单](#101-接口清单)
+  - [10.2 事件类型与路由约定](#102-事件类型与路由约定)
+- [十一、 常用调试脚本与用例](#十一-常用调试脚本与用例)
 
 ---
 
@@ -1263,7 +1270,126 @@ Authorization: Bearer <TOKEN>
 
 ---
 
-## 九、 常用调试脚本与用例
+## 九、 会议预约模块 (`/api/meetings`)
+
+### 9.1 范围、权限与文本/时间规则
+
+- **时区与时间边界**：服务端统一按 `Asia/Shanghai` 判定。
+  - 创建会议：`startAt > now` 且 `endAt > startAt`。
+  - 会前请假、改期、取消：仅 `now < startAt` 允许。
+  - 签到窗口：`startAt <= now < endAt`（且已接受邀请、未请假）。
+  - 补签申请与会后产出归档：仅 `now >= endAt` 允许（且未取消）。
+- **会议范围与受邀成员**：
+  - 会议 `department` 支持 `WeRun`、`IcePhone`、`实验室`（其中 `实验室` 仅 `TEACHER`/管理员可发起，允许同时邀请两部门任意学生）。
+  - 部门会议严格限制只能邀请本部门学生；所有会议均不允许邀请管理员/教师或发起人自己。
+- **并发与幂等**：所有写操作对会议记录加行锁（`SELECT ... FOR UPDATE`）；发起会议支持 `requestId`（最多 64 字符）幂等去重；改期使用会议自身的 `revision` 递增版本号并同步失效旧提醒（包含已请假成员）。
+- **文本长度与校验（TXT-02 / TXT-03）**：
+  - 服务端统一将 `CRLF` 规范为 `LF` 并拒绝非法控制字符；单行字段禁止换行。
+  - `title`、`venue`：必填，最多 `100` 字。
+  - `agenda`、请假原因、补签原因、退回原因、改期原因、取消原因、产出 `content`/`minutes`/`actions`：最多 `1500` 字。
+- **条件必填**：
+  - 补签审批 `approved=false`（退回）时，`reason` 必填且非空白。
+  - 会后产出归档：`group`（组会）与 `exchange`（交流预约）必须填写 `content`；`internal`（内部集会）允许 `content` 为空，但 `content`/`minutes`/`actions` 至少填写一项。产出归档后不可覆盖。
+
+### 9.2 接口清单
+
+| 方法 | 路径 | 权限 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/meetings` | 登录用户 | 负责人看本部门与本人相关；教师看全部；学生看本人受邀 |
+| `GET` | `/api/meetings/{id}` | 可见用户 | 获取会议详情（`MeetingDTO`，含 `invitees`/`output`/`logs`） |
+| `POST` | `/api/meetings` | 负责人/教师 | 发起会议预约（`CreateMeetingRequest`），并发出 `MEETING_INVITED` |
+| `GET` | `/api/meetings/stats` | 负责人/教师 | 部门/实验室会议统计；参数 `department`（教师支持 `ALL`/`WeRun`/`IcePhone`/`实验室`）、`from`、`to`（`yyyy-MM-dd`） |
+| `GET` | `/api/meetings/members` | 负责人/教师 | 获取可邀请学生列表（不含本人及管理员/教师） |
+| `POST` | `/api/meetings/{id}/respond` | 受邀学生 | `action`: `accept` / `leave`；`leave` 时 `reason` 必填且限会前 |
+| `POST` | `/api/meetings/{id}/checkin` | 受邀学生 | 签到窗口内签到（幂等） |
+| `POST` | `/api/meetings/{id}/makeup` | 受邀学生 | 会后申请补签（未签到且未请假） |
+| `POST` | `/api/meetings/{id}/makeup/{userId}/decide` | 管理者 | 补签审批（`approved` 布尔值；退回时 `reason` 必填） |
+| `POST` | `/api/meetings/{id}/reschedule` | 管理者 | 未开始会议改期，更新 `revision` 并派发 `MEETING_RESCHEDULED` |
+| `POST` | `/api/meetings/{id}/cancel` | 管理者 | 未开始会议取消，撤回旧提醒并派发 `MEETING_CANCELED` |
+| `POST` | `/api/meetings/{id}/output` | 管理者 | 已结束未取消会议归档产出（不可覆盖） |
+
+### 9.3 统计口径与示例
+
+- 取消的会议不计入 `sessions`、`finishedSessions`、出席与产出。
+- 出席率 `attendanceRate = (normalCheckins + makeupCheckins) ÷ expectedAttendances`；会前请假不计应到，未回应仍计入应到；零分母返回 `null`（前端显示 `—`）。
+- 应交产出 `outputRequired` 统计已结束且未取消的 `group` 与 `exchange` 场次。
+
+```http
+POST /api/meetings
+Authorization: Bearer <TOKEN>
+Content-Type: application/json
+
+{
+  "title": "实验室联合技术分享",
+  "type": "exchange",
+  "startAt": "2027-01-10T14:00:00",
+  "endAt": "2027-01-10T15:30:00",
+  "venue": "实验楼 B402",
+  "agenda": "分享移动端与后端近期架构改进",
+  "department": "实验室",
+  "requestId": "meeting-20270110-lab",
+  "inviteeIds": ["u_student_1", "u_student_3"]
+}
+```
+
+---
+
+## 十、 协作通知中心模块 (`/api/notifications`)
+
+通知中心与待办模块职责分离：只承载任务、项目、会议的关键变动提醒（固定文案模板，不含会议名称/地点/敏感正文），已读不代表业务已处理。按 `eventType + objectType + objectId + objectVersion + recipientId` 幂等落库。
+
+### 10.1 接口清单
+
+| 方法 | 路径 | 说明 |
+| :--- | :--- | :--- |
+| `GET` | `/api/notifications?unreadOnly=false` | 获取当前用户的通知列表与 `unreadCount`（仅返回 `pending` 与 `read`，已失效 `revoked` 记录不展示） |
+| `POST` | `/api/notifications/{id}/read` | 标记单条通知已读；他人通知返回 `403`，已失效通知返回 `400` |
+| `POST` | `/api/notifications/read-all` | 批量将当前用户所有 `pending` 通知标记为 `read`，返回更新条数 `data`（不影响他人与 `revoked` 记录） |
+
+### 10.2 事件类型与路由约定
+
+| `eventType` | `objectType` | `route` 格式 | 移动端粗略跳转 |
+| :--- | :--- | :--- | :--- |
+| `MEETING_INVITED` | `MEETING` | `meeting/{id}` | 协作 · 会议 |
+| `MEETING_RESCHEDULED` | `MEETING` | `meeting/{id}` | 协作 · 会议 |
+| `MEETING_CANCELED` | `MEETING` | `meeting/{id}` | 协作 · 会议 |
+| `PROJECT_ASSIGNED` | `PROJECT` | `project/{id}` | 协作 · 任务 |
+| `TASK_ASSIGNED` | `TASK` | `task/{id}` | 协作 · 任务 |
+| `TASK_REASSIGNED` | `TASK` | `task/{id}` | 协作 · 任务 |
+| `TASK_DELAYED` | `TASK` | `task/{id}` | 协作 · 任务 |
+| `TASK_RETURNED` | `TASK` | `task/{id}` | 协作 · 任务 |
+| `TASK_CANCELED` | `TASK` | `task/{id}` | 协作 · 任务 |
+
+> `route` 仅用于客户端定位跳转目标，不作为授权凭据；后端所有业务接口仍独立校验当前用户权限。
+
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": {
+    "items": [
+      {
+        "id": "nt_1",
+        "eventType": "TASK_RETURNED",
+        "objectType": "TASK",
+        "objectId": "tk_101",
+        "objectVersion": 3,
+        "title": "任务成果已退回",
+        "body": "打开 IcePhone 查看退回说明并修改。",
+        "route": "task/tk_101",
+        "status": "pending",
+        "readAt": null,
+        "createdAt": "2027-01-05T10:20:00"
+      }
+    ],
+    "unreadCount": 1
+  }
+}
+```
+
+---
+
+## 十一、 常用调试脚本与用例
 
 ### 8.1 cURL 快速登录与获取资料
 ```bash
