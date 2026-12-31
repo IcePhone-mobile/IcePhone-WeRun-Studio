@@ -42,9 +42,10 @@ function render(keep=false){
   header.hidden=false;
   if(native){header.innerHTML=uiHeader();header.hidden=!header.innerHTML;}
   else{
-    const title={availability:'待办',timetable:'待办',task:'任务详情',project:'项目详情',meeting:'会议详情',notices:'知悉消息',system:'手机系统通知'}[detail]||(state.nav==='reviewStats'?'协作统计评审':'协作');
+    const statsPage=!detail&&state.nav==='reviewStats';
+    const title={availability:'待办',timetable:'待办',task:'任务详情',project:'项目详情',meeting:'会议详情',notices:'知悉消息',system:'手机系统通知'}[detail]||(statsPage?(state.stats==='meetings'?'会议统计':'任务统计'):'协作');
     const unseen=visibleNotices().some(n=>!state.noticesRead.includes(`${state.role}:${n.id}`));
-    header.innerHTML=`<div class="title-row ${detail?'is-detail':''}"><div class="title-text">${detail?`<button class="icon-btn" data-act="back" aria-label="返回">${I('back')}</button>`:''}<h2>${title}</h2></div><div class="head-actions">${!detail&&state.nav==='work'?`<button class="icon-btn" data-act="notices" aria-label="知悉消息${unseen?'（有新消息）':''}">${I('bell')}${unseen?'<span class="notice-dot"></span>':''}</button>`:''}${!detail&&state.nav==='work'?systemEntry():''}${actorButton(state.role)}</div></div>${!detail&&state.nav==='work'?seg(modules,'module',state.module,'协作模块'):''}${!detail&&state.nav==='reviewStats'?seg([['tasks','任务','clipboard'],...(canManageMeetings()?[['meetings','会议','calendar']]:[])],'stats',state.stats,'协作统计模块'):''}`;
+    header.innerHTML=`<div class="title-row ${detail||statsPage?'is-detail':''}"><div class="title-text">${detail||statsPage?`<button class="icon-btn" data-act="back" aria-label="返回">${I('back')}</button>`:''}<h2>${title}</h2></div><div class="head-actions">${!detail&&state.nav==='work'?`<button class="icon-btn" data-act="notices" aria-label="知悉消息${unseen?'（有新消息）':''}">${I('bell')}${unseen?'<span class="notice-dot"></span>':''}</button>`:''}${!detail&&state.nav==='work'?systemEntry():''}${actorButton(state.role)}</div></div>${!detail&&state.nav==='work'?seg(modules,'module',state.module,'协作模块'):''}`;
   }
   const pending=todos().length;
   nav.hidden=hiddenNav;
@@ -78,9 +79,10 @@ function renderTodo(){
 }
 function renderTasks(){
   const visible=state.projects.filter(canProject), single=state.tasks.filter(t=>!t.project&&canTask(t));
-  const create=canCreateWork()?`<div class="task-create actions">${act('新建项目','form','projectNew','outline small','plus')}${act('新建任务','form','standaloneNew','primary small','plus')}</div>`:'';
+  const manage=canCreateWork();
+  const create=manage?`<div class="task-create actions">${act('新建项目','form','projectNew','outline small','plus')}${act('新建任务','form','standaloneNew','primary small','plus')}</div>`:'';
   const scope=isTeacher(state.role)?'全部项目 · 可跨部门指派':state.role==='lead'?`${deptOf(state.role)} · 部门管理`:'本部门全部项目与我参与的项目';
-  return `<div class="group-page-head"><div><h3>项目与任务</h3><p>${E(scope)}</p></div></div>${create}${sec('项目',`${visible.length} 项`)}<div class="list">${visible.length?visible.map(p=>item({title:p.name,source:`${p.dept} · ${inProject(p)?'我参与':canManageWork(p.dept)?'可管理':'部门项目'}`,meta:`截止 ${stamp(p.due)}`,tag:p.closed?'已结项':'未结项',tone:p.closed?'teal':'blue',icon:'layers',type:'project',id:p.id})).join(''):empty('暂无可查看的项目')}</div>${sec('独立任务',`${single.length} 项`)}<div class="list">${single.length?single.map(t=>taskRow(t,`${t.dept} · 执行人 ${nameOf(t.owner)}`)).join(''):empty('暂无独立任务','独立任务无需关联项目。','clipboard')}</div>`;
+  return `<div class="group-page-head"><div><h3>项目与任务</h3><p>${E(scope)}</p></div></div>${create}${manage?link('任务统计','reviewStats','tasks'):''}${sec('项目',`${visible.length} 项`)}<div class="list">${visible.length?visible.map(p=>item({title:p.name,source:`${p.dept} · ${inProject(p)?'我参与':canManageWork(p.dept)?'可管理':'部门项目'}`,meta:`截止 ${stamp(p.due)}`,tag:p.closed?'已结项':'未结项',tone:p.closed?'teal':'blue',icon:'layers',type:'project',id:p.id})).join(''):empty('暂无可查看的项目')}</div>${sec('独立任务',`${single.length} 项`)}<div class="list">${single.length?single.map(t=>taskRow(t,`${t.dept} · 执行人 ${nameOf(t.owner)}`)).join(''):empty('暂无独立任务','独立任务无需关联项目。','clipboard')}</div>`;
 }
 function taskRow(t,source){return item({title:t.name,source,meta:`截止 ${stamp(t.due)}${overdue(t)?' · 当前逾期':lateDone(t)?' · 逾期完成':''}`,tag:TASK_STATES[t.state][0],tone:TASK_STATES[t.state][1],type:'task',id:t.id});}
 const claimStateLabel={pending:'申请待审核',approved:'已通过',rejected:'申请未通过',closed:'申请已关闭'};
@@ -261,7 +263,7 @@ function modal(title,content,primary,onSubmit,kind='primary'){
 }
 function rolePicker(){
   lastTrigger=document.activeElement;
-  sheet.innerHTML=`<h2 id="modal-title">切换演示身份</h2><p class="hint block">仍有查看权限时会留在当前详情，演示数据不会重置。</p><div class="role-modal">${Object.entries(DEMO_ROLES).map(([id,label])=>`<button class="item" data-act="role" data-id="${id}" aria-pressed="${state.role===id}"><span class="avatar ${id}">${nameOf(id)[0]}</span><span><b>${label}</b><small>${E(personLabel(id))}</small></span>${I('chev')}</button>`).join('')}</div><div class="form-foot">${canCreateWork()?act('协作统计评审','reviewStats','','text-btn'):''}${act('返回','dismiss')}</div>`;
+  sheet.innerHTML=`<h2 id="modal-title">切换演示身份</h2><p class="hint block">仍有查看权限时会留在当前详情，演示数据不会重置。</p><div class="role-modal">${Object.entries(DEMO_ROLES).map(([id,label])=>`<button class="item" data-act="role" data-id="${id}" aria-pressed="${state.role===id}"><span class="avatar ${id}">${nameOf(id)[0]}</span><span><b>${label}</b><small>${E(personLabel(id))}</small></span>${I('chev')}</button>`).join('')}</div><div class="form-foot">${act('返回','dismiss')}</div>`;
   submitForm=null;sheet.showModal();
 }
 function formBasics(label,due){return field(`${label}名称`,'name')+area('目标','goal')+area('交付要求','deliverable')+field('截止时间','due',due,'datetime-local');}
@@ -551,7 +553,7 @@ document.addEventListener('click',e=>{
     else if(action==='todoTab'){state.todoTab=id;if(id==='done')state.order='recent';focus=false;}
     else if(action==='stats'){if(id==='meetings'&&!canManageMeetings())return;state.stats=id;state.metric='all';}
     else if(action==='metric'){state.metric=id;focus=false;}
-    else if(action==='back')state.route=state.route?.prev||null;
+    else if(action==='back'){if(!state.route&&state.nav==='reviewStats'){state.nav='work';state.module=state.stats==='meetings'?'meetings':'tasks';}else state.route=state.route?.prev||null;}
     else if(action==='notices'){for(const n of visibleNotices()){const key=`${state.role}:${n.id}`;if(!state.noticesRead.includes(key))state.noticesRead.push(key);}go('notices','');}
     else if(['task','project','meeting'].includes(action))go(action,id);
     else if(action==='startTask'){
